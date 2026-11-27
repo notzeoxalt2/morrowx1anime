@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.8.10",
+  "version": "1.8.11",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -489,6 +489,107 @@
       "version": "1.8.0",
       "description": "Actual JustAnime catalog, exact requested episode and listed SUB/DUB servers. Selected One Piece E1 and Boruto E3 decoded at 1080p through Morrow.",
       "logo": "https://static.everythingmoe.com/icons/justanime.png",
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "zokoanime",
+      "name": "ZokoAnime",
+      "description": "ZokoAnime (zokoanime.video) Sub & Dub HLS with VTT subtitles",
+      "version": "1.0.0",
+      "author": "Morrow Team",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/zokoanime.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "anihosts",
+      "name": "AniHosts",
+      "description": "AniHosts (anihosts.xyz) Multi-Audio HLS with English subtitles",
+      "version": "1.0.0",
+      "author": "Morrow Team",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/anihosts.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "multi",
+        "ja",
+        "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animetvplus",
+      "name": "AniTVPlus",
+      "description": "AniTVPlus (animetvplus.xyz) UQLoad HLS with English subtitles",
+      "version": "1.0.0",
+      "author": "Morrow Team",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/animetvplus.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "shonen",
+      "name": "Shonen",
+      "description": "Shonen (shonen.to) Sub HLS/MP4 with multi-language subtitles",
+      "version": "1.0.0",
+      "author": "Morrow Team",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/shonen.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "anigato",
+      "name": "AniGato",
+      "description": "AniGato (anigato.lol) Sub & Dub HLS with multi-language subtitles",
+      "version": "1.0.0",
+      "author": "Morrow Team",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/anigato.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en"
+      ],
       "animeEpisodeNumbering": "anilist-entry"
     }
   ]

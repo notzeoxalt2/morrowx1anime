@@ -46,3 +46,7 @@ Version 1.8.1 checks the first HLS media segment before returning Miruro, Anikag
 Version 1.8.2 restores HiAnime using its actual catalog and episode API under a new `hianime-site` ID. Eight ZokoAnime SUB/DUB sources for Attack on Titan episode 1, One Piece episodes 1/2, and Boruto episode 3 decoded at 1080p through Morrow's runtime and proxy. HiAnime HD-1 metadata resolves, but its CDN returned HTTP 403 in these checks and those inaccessible streams are excluded. Visible desktop and physical phone checks are still pending.
 
 On October 9, all 21 returned Boruto episode 3 choices from Miruro (12), Anikage (4) and Anidap (5) decoded through Morrow's actual plugin runtime, proxy and Windows player. This includes Miruro HD-1 SUB and DUB. This is sample evidence; it does not certify every title, server or device.
+
+## Version 1.8.11
+
+Adds ZokoAnime, AniHosts, AniTVPlus, Shonen, and AniGato as anime-only sources. Selected later-season mappings and decoded samples were checked in Morrow; see `PROVIDER_STATUS.md` for exact coverage and limits. These are additional options and do not replace the existing adapters.

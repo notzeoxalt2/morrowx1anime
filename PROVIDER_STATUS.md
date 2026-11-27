@@ -101,3 +101,19 @@ The adapters now check the first media segment, including request headers. Route
 # November 3, AnimeHeaven season routing recheck
 
 Compared the downloadable X1 adapter against the desktop implementation in Morrow's real QuickJS runtime. Before the update, the downloadable adapter failed both a split-season routing fixture and the flat-franchise absolute-episode fixture. After syncing the mixed-page routing logic and declaring AniList-entry episode numbering, both Morrow fixture tests passed. Live site checks returned three SUB choices for Attack on Titan S2E12 and three for S3 Part 2 E10; the RT route decoded for both at 1280×720 using Morrow's local proxy and bundled Windows decoder. This confirms those two coordinates and one host route each, not every AnimeHeaven server/title or Android playback.
+
+## Antigravity provider additions (November 28, 2026)
+
+Five new anime adapters were ported from the dated Antigravity snapshot and restricted to the Anime category: ZokoAnime, AniHosts, AniTVPlus, Shonen, and AniGato. They use AniList installment episode numbering so later seasons and split-cour entries can be mapped to the provider entry.
+
+| Provider | 30-title exact results | Morrow decoder passes | Six later-season checks |
+| --- | ---: | ---: | ---: |
+| ZokoAnime | 30/30 | 3 | 6/6 matched; 1 decoded |
+| AniHosts | 30/30 | 3 | 6/6 matched; 1 decoded |
+| AniTVPlus | 30/30 | 3 | 6/6 matched; 1 decoded |
+| Shonen | 26/30 | 3 | 5/6 matched; 1 decoded |
+| AniGato | 30/30 | 2; one additional decode failed | 6/6 matched; 1 decoded |
+
+The six later-season cases include Attack on Titan S2E12, S3E12, S3 Part 2 E22, and S4E16, Naruto S5E41, and Naruto: Shippuden S22E42. They were tested through Morrow's standalone QuickJS runtime and Windows decoder. The existing AnimeSalt also matched all six and decoded one sample; these additions expand source choices rather than replace existing providers.
+
+These are selected title/episode checks, not proof that every catalog entry or server works. Exact match counts include un-decoded candidates; decoded samples are listed separately. Movie provider DesiCinemas was not added: its Dangal test timed out before returning a source. Other Antigravity candidates remain unverified or had weaker coverage.
