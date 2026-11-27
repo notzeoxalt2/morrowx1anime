@@ -137,10 +137,15 @@ function saltChooseEpisode(links,target,season) {
   // Some catalogs encode the franchise absolute episode in the route even when
   // their own season split differs from AniList/AniZip (e.g. Naruto Shippuden
   // S22E42 is route 22x500, while the provider's season 22 starts at 22x480).
-  // Select only the exact mapped absolute episode inside the requested season.
+  // Prefer that exact mapped absolute episode. If it is absent, a catalog may
+  // simply omit early local episodes; accept the exact local coordinate rather
+  // than shifting by list position or rejecting a valid later-season route.
   const absolute=target.mappedAbsolute||target.absolute;
-  if(!Number.isInteger(absolute)||absolute<=0)return null;
-  return unique.find(v=>v.sourceEpisode===absolute)||null;
+  if(Number.isInteger(absolute)&&absolute>0){
+    const mapped=unique.find(v=>v.sourceEpisode===absolute);
+    if(mapped)return mapped;
+  }
+  return unique.find(v=>v.sourceEpisode===target.relativeEpisode)||null;
 }
 function saltEpisodeRouteMatchesCatalog(routeSlug,catalogSlug) {
   const route=saltText(routeSlug).toLowerCase();

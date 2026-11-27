@@ -20,7 +20,7 @@ function loadProvider(filename, mediaContext) {
   });
   sandbox.MORROW_MEDIA_CONTEXT = mediaContext;
   const source = fs.readFileSync(path.join(root, 'providers', filename), 'utf8');
-  vm.runInContext(`${source}\nglobalThis.__test = { saltMetadata, saltEpisode };`, sandbox, { filename });
+  vm.runInContext(`${source}\nglobalThis.__test = { saltMetadata, saltEpisode, saltChooseEpisode };`, sandbox, { filename });
   return sandbox.__test;
 }
 
@@ -61,5 +61,22 @@ for (const provider of ['animesalt.js', 'saltanime.js']) {
     );
 
     assert.equal(selected, null);
+  });
+
+  test(`${provider} resolves an exact local episode when the season listing omits episode one`, async () => {
+    const helpers = loadProvider(provider, {
+      animeTitle: 'One Piece',
+      animeEpisodeNumbering: 'season-local',
+      animeEpisode: 2,
+      animeSeasonEpisode: 2,
+      animeEpisodeAbsolute: 63,
+    });
+    const selected = helpers.saltChooseEpisode(
+      [2, 3].map(sourceEpisode => ({ sourceSeason: 2, sourceEpisode, url: `https://example.test/e${sourceEpisode}` })),
+      { relativeEpisode: 2, mappedAbsolute: 63, absolute: null },
+      2,
+    );
+
+    assert.equal(selected.sourceEpisode, 2);
   });
 }

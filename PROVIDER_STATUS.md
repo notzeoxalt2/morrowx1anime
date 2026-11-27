@@ -1,10 +1,10 @@
 # Provider verification status
 
-## November 28 seasonal-coordinate fix (Anime X1 1.8.12)
+## November 28 seasonal-coordinate fixes (Anime X1 1.8.13)
 
 Audited all 17 enabled anime adapters in the manifest. Every enabled adapter declares a numbering contract (`anilist-entry` or `season-local`); the existing AnimeSalt/SaltAnime offset-route fixtures continue to cover a later season and missing-episode gaps. A targeted source audit found a concrete cross-installment bug in ZokoAnime and AniTVPlus: both preferred Morrow's series-level MAL ID even when a later season had a different AniList installment/MAL mapping. Their adapters now prefer `animeEpisodeMalId`, then resolve the selected AniList entry, and permit the base MAL ID only for season 1. This avoids combining a correct local episode number with the wrong installment.
 
-Added regression tests for Re:Zero S4E3 (AniList entry 189046, installment episode 3, MAL 61316, franchise entry MAL 31240), the missing-episode-MAL fallback, and safe failure if AniList cannot resolve a later entry. `node --test tests/*.test.cjs` passes all 8 tests. Existing live sample evidence covers selected higher-season requests (including Attack on Titan S2/S3/S4, Naruto S5, Naruto: Shippuden S22, and Re:Zero S4); that is not an exhaustive all-title/all-episode certification. HiAnime and several providers still need broader live later-season playback checks.
+Added regression tests for Re:Zero S4E3 (AniList entry 189046, installment episode 3, MAL 61316, franchise entry MAL 31240), the missing-episode-MAL fallback, and safe failure if AniList cannot resolve a later entry. A second edge case is fixed in AnimeSalt and SaltAnime: when the selected season catalog omits its first episode, the resolver now prefers an exact verified absolute route, then accepts the exact season-local episode if the mapped route is absent. It does not shift by list position, and missing episode gaps still fail closed. `node --test tests/*.test.cjs` passes all 10 tests. Existing live sample evidence covers selected higher-season requests (including Attack on Titan S2/S3/S4, Naruto S5, Naruto: Shippuden S22, and Re:Zero S4); that is not an exhaustive all-title/all-episode certification. HiAnime and several providers still need broader live later-season playback checks.
 
 Updated 2026-11-03; Anime X1 1.8.9 is the current working-tree candidate. Stream discovery, valid manifests, decoded playback, and all-server coverage are different checks. These records describe the evidence actually obtained.
 
