@@ -57,6 +57,17 @@ async function hiPlayable(url, headers) {
   }
   return false;
 }
+function hiExpectedMal(context, season) {
+  const installmentMal = Number(context.animeEpisodeMalId);
+  if (Number.isInteger(installmentMal) && installmentMal > 0) return installmentMal;
+
+  // The top-level MAL ID names the franchise/base entry. It is only a valid
+  // fallback for season 1; comparing it with a later installment's stream ID
+  // rejects valid sources and can also misidentify a different season.
+  if (Number(season) > 1) return null;
+  const seriesMal = Number(context.animeMalId) || Number((String(context.originalId || '').match(/^mal:(\d+)$/) || [])[1]);
+  return Number.isInteger(seriesMal) && seriesMal > 0 ? seriesMal : null;
+}
 async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
   try {
     const context = globalThis.MORROW_MEDIA_CONTEXT || {};
@@ -97,8 +108,8 @@ async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
         const mega = /^https:\/\/megaplay\.buzz\/stream\/s-2\/\d+\/(sub|dub)(?:\?|$)/.test(embed);
         if (!mega && (!identity || Number(identity[2]) !== number || identity[3] !== audio)) return null;
         if (mega && !embed.includes('/' + audio + '?') && !embed.endsWith('/' + audio)) return null;
-        const expectedMal = String(context.originalId || '').match(/^mal:(\d+)$/);
-        if (identity && expectedMal && Number(expectedMal[1]) !== Number(identity[1])) return null;
+        const expectedMal = hiExpectedMal(context, season);
+        if (identity && expectedMal && expectedMal !== Number(identity[1])) return null;
         const html = await hiText(embed, watch);
         let data;
         if (mega) { data = await hiMegaSource(embed, html); if (!data) return null; }

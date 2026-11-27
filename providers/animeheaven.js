@@ -49,7 +49,11 @@ async function ahIdentity(id, mediaType, season, episode) {
     context.animeEpisodeNumbering==='anilist-entry'&&Number.isInteger(entryEpisode)&&entryEpisode>0
       ? entryEpisode : seasonEpisode
   );
-  const absoluteEp = Number(context.animeEpisodeAbsolute || context.animeEpisode);
+  // `animeEpisode` is the episode within the selected AniList installment.
+  // It is not a whole-franchise coordinate. A single flat AnimeHeaven page
+  // can only be addressed for later seasons when Morrow supplies its verified
+  // absolute episode crosswalk.
+  const absoluteEp = Number(context.animeEpisodeAbsolute);
   if (!Number.isInteger(ep) || ep<1) return null;
   let title=context.animeTitle, aliases=[];
   if (title) {
@@ -65,6 +69,11 @@ async function ahIdentity(id, mediaType, season, episode) {
     title=aliases[0];
   }
   return title ? {title,aliases,ep,absoluteEp:Number.isInteger(absoluteEp)&&absoluteEp>0?absoluteEp:null,season:Number(context.animeSeason||season||1)} : null;
+}
+function ahStreamTitle(title, identity, server) {
+  // Keep the displayed/filterable coordinate canonical even when the source
+  // page itself uses a whole-series absolute episode number.
+  return title+' • S'+identity.season+'E'+identity.ep+' • '+server;
 }
 async function getStreams(id, mediaType='tv', season=1, episode=1) {
   try {
@@ -140,7 +149,7 @@ async function getStreams(id, mediaType='tv', season=1, episode=1) {
       for(const url of urls){
         const server=new URL(url).hostname.split('.')[0].toUpperCase();
         result.push({provider:'AnimeHeaven',name:'AnimeHeaven | '+server+' ['+(show.dub?'DUB':'SUB')+']',
-          title:show.title+' • '+(installmentPage?'S'+identity.season+'E'+identity.ep:'Episode '+requestedPageEpisode)+' • '+server,url,type:'mp4',quality:'Auto',language:show.dub?'en':'ja',headers:mediaHeaders});
+          title:ahStreamTitle(show.title,identity,server),url,type:'mp4',quality:'Auto',language:show.dub?'en':'ja',headers:mediaHeaders});
       }
     }
     return result;
