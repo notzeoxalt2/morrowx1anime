@@ -54,7 +54,12 @@ function zkDeobfuscate(blob) {
 
 async function zkResolveMal(id, mediaType) {
   const ctx = globalThis.MORROW_MEDIA_CONTEXT || {};
-  let malId = Number(ctx.malId) || null;
+  const season = Number(ctx.animeSeason || 1);
+  // The media-level MAL ID belongs to the franchise's base entry. For a
+  // mapped later installment, prefer that episode's AniZip MAL crosswalk or
+  // resolve the selected AniList entry below; using the base ID with a local
+  // episode number can silently request a different season/title.
+  let malId = Number(ctx.animeEpisodeMalId) || null;
   let anilistId = Number(ctx.anilistId) || null;
   let title = String(ctx.animeTitle || '').trim();
   if (!anilistId && /^anilist:(\d+)$/i.test(String(id))) anilistId = Number(RegExp.$1);
@@ -81,6 +86,7 @@ async function zkResolveMal(id, mediaType) {
       }
     } catch (_) {}
   }
+  if (!malId && season <= 1) malId = Number(ctx.malId) || null;
   return { malId, title: title || 'Anime' };
 }
 

@@ -31,7 +31,11 @@ function atpUnpack(html) {
 
 async function atpResolveMal(id, mediaType) {
   const ctx = globalThis.MORROW_MEDIA_CONTEXT || {};
-  let malId = Number(ctx.malId) || null;
+  const season = Number(ctx.animeSeason || 1);
+  // `malId` is the parent series mapping. Later installments need their own
+  // crosswalk so a season-local episode number cannot be applied to the base
+  // entry by mistake.
+  let malId = Number(ctx.animeEpisodeMalId) || null;
   let anilistId = Number(ctx.anilistId) || null;
   let title = String(ctx.animeTitle || '').trim();
   if (!anilistId && /^anilist:(\d+)$/i.test(String(id))) anilistId = Number(RegExp.$1);
@@ -56,12 +60,15 @@ async function atpResolveMal(id, mediaType) {
       }
     } catch (_) {}
   }
-  if (!malId && title) {
+  // A fuzzy search result is not a safe substitute for a known later
+  // installment when AniList resolution is unavailable.
+  if (!malId && title && (!anilistId || season <= 1)) {
     try {
       const r = await atpFetch(`${ATP_SEARCH}/v1/search?q=${encodeURIComponent(title)}&offset=0&limit=5`);
       if (r.ok) { const j = await r.json(); malId = j?.data?.[0]?.mal_id || null; }
     } catch (_) {}
   }
+  if (!malId && season <= 1) malId = Number(ctx.malId) || null;
   return { malId, title: title || 'Anime' };
 }
 

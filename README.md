@@ -47,6 +47,8 @@ Version 1.8.2 restores HiAnime using its actual catalog and episode API under a 
 
 On October 9, all 21 returned Boruto episode 3 choices from Miruro (12), Anikage (4) and Anidap (5) decoded through Morrow's actual plugin runtime, proxy and Windows player. This includes Miruro HD-1 SUB and DUB. This is sample evidence; it does not certify every title, server or device.
 
-## Version 1.8.11
+## Version 1.8.12
 
 Adds ZokoAnime, AniHosts, AniTVPlus, Shonen, and AniGato as anime-only sources. Selected later-season mappings and decoded samples were checked in Morrow; see `PROVIDER_STATUS.md` for exact coverage and limits. These are additional options and do not replace the existing adapters.
+
+Corrects later-season MAL-based requests in ZokoAnime and AniTVPlus. They now prefer the selected episode/installment MAL mapping and resolve the selected AniList entry before falling back to a base-series MAL ID. This prevents a season-local episode number from being sent to the wrong franchise entry. Regression tests cover Re:Zero S4E3 coordinates.
