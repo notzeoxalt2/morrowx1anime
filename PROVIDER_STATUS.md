@@ -1,5 +1,11 @@
 # Provider verification status
 
+## November 29 seasonal fail-closed fixes (Anime X1 1.8.15)
+
+Closed a remaining wrong-season fallback in the newer AniList-entry adapters. ZokoAnime, AniHosts, AniGato, and Shonen now require Morrow's selected AniList installment plus its local episode coordinate for later-season requests. Shonen also searches only the selected installment title for later seasons; it no longer falls back to a base-series title alias that can route S4E3 to franchise E3. Season 1 and movie behavior is unchanged. The manifest versions for these four adapters are 1.0.1.
+
+Added regression cases for missing installment metadata, base-title fallback rejection, and the correct AniList ID/local episode path for AniHosts, AniGato, and Shonen. `node --test tests/*.test.cjs` passes all 23 adapter fixtures. These checks prove coordinate selection and safe failure behavior; they do not certify current site availability or playback. Providers that do not expose or match a selected installment still return no stream rather than guessing a season.
+
 ## November 28 seasonal-coordinate audit (Anime X1 1.8.14)
 
 Audited all 17 enabled anime adapters and their declared episode-numbering contracts. Fixed two additional later-season mismatches: AnimeHeaven no longer treats AniList-installment episode numbers as franchise-absolute numbers on its flat catalog, and its returned stream title always carries the selected season/episode coordinate so Morrow's result filter retains the correct source. Flat AnimeHeaven pages still require the verified absolute crosswalk for a later season. HiAnime now validates ZokoAnime's embedded MAL ID against the selected installment MAL crosswalk; it no longer compares a later season against the franchise's base MAL ID. Season 1 retains the base-ID fallback. Added five focused regression cases for these paths.

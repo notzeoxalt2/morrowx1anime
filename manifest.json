@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.8.14",
+  "version": "1.8.15",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -495,7 +495,7 @@
       "id": "zokoanime",
       "name": "ZokoAnime",
       "description": "ZokoAnime (zokoanime.video) Sub & Dub HLS with VTT subtitles",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -515,7 +515,7 @@
       "id": "anihosts",
       "name": "AniHosts",
       "description": "AniHosts (anihosts.xyz) Multi-Audio HLS with English subtitles",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -556,7 +556,7 @@
       "id": "shonen",
       "name": "Shonen",
       "description": "Shonen (shonen.to) Sub HLS/MP4 with multi-language subtitles",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -576,7 +576,7 @@
       "id": "anigato",
       "name": "AniGato",
       "description": "AniGato (anigato.lol) Sub & Dub HLS with multi-language subtitles",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"

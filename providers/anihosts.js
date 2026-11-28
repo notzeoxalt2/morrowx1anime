@@ -58,6 +58,8 @@ async function ahoResolveId(id, mediaType) {
 async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
   try {
     const ctx = globalThis.MORROW_MEDIA_CONTEXT || {};
+    if (mediaType !== 'movie' && Number(season) > 1 &&
+        (ctx.animeEpisodeNumbering !== 'anilist-entry' || !Number(ctx.anilistId) || !Number(ctx.animeEpisode))) return [];
     const { anilistId, title } = await ahoResolveId(id, mediaType);
     if (!anilistId) return [];
     const ep = mediaType === 'movie' ? 1 : Math.max(1, parseInt(ctx.animeEpisode || episode, 10) || 1);

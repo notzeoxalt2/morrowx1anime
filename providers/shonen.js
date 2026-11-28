@@ -23,6 +23,13 @@ async function shnFetch(url, opts = {}, timeoutMs = 8000) {
 async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
   try {
     const ctx = globalThis.MORROW_MEDIA_CONTEXT || {};
+    const laterSeason = mediaType !== 'movie' && Number(season) > 1;
+    // Shonen's catalog is title-addressed, not AniList-ID-addressed. Without
+    // Morrow's selected installment coordinate it can only find the franchise
+    // page and apply a season-local number to the wrong installment.
+    if (laterSeason &&
+        (ctx.animeEpisodeNumbering !== 'anilist-entry' || !Number(ctx.anilistId) ||
+         !Number(ctx.animeEpisode) || !String(ctx.animeTitle || '').trim())) return [];
     let title = String(ctx.animeTitle || '').trim();
     if (!title && globalThis.TMDB_API_KEY && /^\d+$/.test(String(id).replace(/^tmdb:/, ''))) {
       try {
@@ -34,10 +41,10 @@ async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
 
     const ep = mediaType === 'movie' ? 1 : Math.max(1, parseInt(ctx.animeEpisode || episode, 10) || 1);
     const aliases = typeof globalThis.morrowAnimeTitleAliases === 'function' ? globalThis.morrowAnimeTitleAliases(ctx) : [title];
-    const normAliases = aliases.map(shnNorm);
+    const normAliases = (laterSeason ? [title] : aliases).map(shnNorm);
 
     let animeId = null, matchedTitle = title;
-    for (const q of [...new Set(aliases)].slice(0, 2)) {
+    for (const q of [...new Set(laterSeason ? [title] : aliases)].slice(0, 2)) {
       const r = await shnFetch(`${SHN_BASE}/browse?q=${encodeURIComponent(q)}`, { headers: { Accept: 'text/html' } });
       if (!r.ok) continue;
       const html = await r.text();
@@ -48,7 +55,7 @@ async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
         const mid = href && href.match(/\/anime\/(\d+)/)?.[1];
         if (!mid || !ct) continue;
         if (normAliases.includes(shnNorm(ct))) { animeId = mid; matchedTitle = ct; break; }
-        if (!animeId && shnNorm(ct).includes(normAliases[0])) { animeId = mid; matchedTitle = ct; }
+        if (!laterSeason && !animeId && shnNorm(ct).includes(normAliases[0])) { animeId = mid; matchedTitle = ct; }
       }
       if (animeId) break;
     }
