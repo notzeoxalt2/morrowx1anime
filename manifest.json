@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.8.15",
+  "version": "1.8.16",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -25,29 +25,6 @@
       ],
       "logo": "https://static.everythingmoe.com/icons/hianime.png",
       "animeEpisodeNumbering": "anilist-entry"
-    },
-    {
-      "id": "animepahe",
-      "name": "AnimePahe",
-      "description": "Legacy Anidap route previously displayed under this site name. Consolidated under the genuine Anidap adapter; separate site integration pending.",
-      "version": "1.8.0",
-      "author": "Morrow Team",
-      "supportedTypes": [
-        "anime"
-      ],
-      "filename": "providers/animepahe.js",
-      "enabled": false,
-      "hasSettings": false,
-      "formats": [
-        "m3u8",
-        "mp4"
-      ],
-      "contentLanguage": [
-        "ja",
-        "en",
-        "hi"
-      ],
-      "logo": "https://static.everythingmoe.com/icons/animepahe.png"
     },
     {
       "id": "animesalt",
@@ -76,28 +53,6 @@
       "logo": "https://static.everythingmoe.com/icons/default.png"
     },
     {
-      "id": "anidb",
-      "name": "AniDB",
-      "description": "Legacy Anidap route previously displayed under this site name. Consolidated under the genuine Anidap adapter; separate site integration pending.",
-      "version": "1.8.0",
-      "author": "Morrow Team",
-      "supportedTypes": [
-        "anime"
-      ],
-      "filename": "providers/anidb.js",
-      "enabled": false,
-      "hasSettings": false,
-      "formats": [
-        "m3u8",
-        "mp4"
-      ],
-      "contentLanguage": [
-        "ja",
-        "en",
-        "hi"
-      ]
-    },
-    {
       "id": "anikage",
       "name": "Anikage",
       "description": "Exact Anikage catalog matching and validated media sources",
@@ -120,74 +75,6 @@
       ],
       "logo": "https://static.everythingmoe.com/icons/anicore.png",
       "animeEpisodeNumbering": "anilist-entry"
-    },
-    {
-      "id": "anikototv",
-      "name": "AniKotoTV",
-      "description": "Legacy Anidap route previously displayed under this site name. Consolidated under the genuine Anidap adapter; separate site integration pending.",
-      "version": "1.8.0",
-      "author": "Morrow Team",
-      "supportedTypes": [
-        "anime"
-      ],
-      "filename": "providers/anikototv.js",
-      "enabled": false,
-      "hasSettings": false,
-      "formats": [
-        "m3u8",
-        "mp4"
-      ],
-      "contentLanguage": [
-        "ja",
-        "en",
-        "hi"
-      ],
-      "logo": "https://static.everythingmoe.com/icons/animoe.png"
-    },
-    {
-      "id": "aniwaves",
-      "name": "Aniwaves",
-      "description": "Legacy Anidap route previously displayed under this site name. Consolidated under the genuine Anidap adapter; separate site integration pending.",
-      "version": "1.8.0",
-      "author": "Morrow Team",
-      "supportedTypes": [
-        "anime"
-      ],
-      "filename": "providers/aniwaves.js",
-      "enabled": false,
-      "hasSettings": false,
-      "formats": [
-        "m3u8",
-        "mp4"
-      ],
-      "contentLanguage": [
-        "ja",
-        "en",
-        "hi"
-      ],
-      "logo": "https://static.everythingmoe.com/icons/animetto2.png"
-    },
-    {
-      "id": "anitaku",
-      "name": "Anitaku",
-      "description": "Legacy Anidap route previously displayed under this site name. Consolidated under the genuine Anidap adapter; separate site integration pending.",
-      "version": "1.8.0",
-      "author": "Morrow Team",
-      "supportedTypes": [
-        "anime"
-      ],
-      "filename": "providers/anitaku.js",
-      "enabled": false,
-      "hasSettings": false,
-      "formats": [
-        "m3u8",
-        "mp4"
-      ],
-      "contentLanguage": [
-        "ja",
-        "en",
-        "hi"
-      ]
     },
     {
       "id": "miruro",
@@ -260,97 +147,6 @@
       ],
       "logo": "https://static.everythingmoe.com/icons/animeheavenme.png",
       "animeEpisodeNumbering": "anilist-entry"
-    },
-    {
-      "id": "kurage",
-      "name": "Kurage",
-      "description": "Legacy Anidap route previously displayed under this site name. Consolidated under the genuine Anidap adapter; separate site integration pending.",
-      "version": "1.8.0",
-      "author": "Morrow Team",
-      "supportedTypes": [
-        "anime"
-      ],
-      "filename": "providers/kurage.js",
-      "enabled": false,
-      "hasSettings": false,
-      "formats": [
-        "m3u8",
-        "mp4"
-      ],
-      "contentLanguage": [
-        "ja",
-        "en",
-        "hi"
-      ]
-    },
-    {
-      "id": "animedekho",
-      "name": "AnimeDekho",
-      "description": "Legacy Anidap route previously displayed under this site name. Consolidated under the genuine Anidap adapter; separate site integration pending.",
-      "version": "1.8.0",
-      "author": "Morrow Team",
-      "supportedTypes": [
-        "anime"
-      ],
-      "filename": "providers/animedekho.js",
-      "enabled": false,
-      "hasSettings": false,
-      "formats": [
-        "m3u8",
-        "mp4"
-      ],
-      "contentLanguage": [
-        "ja",
-        "en",
-        "hi"
-      ],
-      "logo": "https://static.everythingmoe.com/icons/animedekho.png"
-    },
-    {
-      "id": "anime-nexus",
-      "name": "Anime Nexus",
-      "description": "Legacy Anidap route previously displayed under this site name. Consolidated under the genuine Anidap adapter; separate site integration pending.",
-      "version": "1.8.0",
-      "author": "Morrow Team",
-      "supportedTypes": [
-        "anime"
-      ],
-      "filename": "providers/anime-nexus.js",
-      "enabled": false,
-      "hasSettings": false,
-      "formats": [
-        "m3u8",
-        "mp4"
-      ],
-      "contentLanguage": [
-        "ja",
-        "en",
-        "hi"
-      ],
-      "logo": "https://static.everythingmoe.com/icons/animenexus.png"
-    },
-    {
-      "id": "lunarx",
-      "name": "LunarX",
-      "description": "Legacy Anidap route previously displayed under this site name. Consolidated under the genuine Anidap adapter; separate site integration pending.",
-      "version": "1.8.0",
-      "author": "Morrow Team",
-      "supportedTypes": [
-        "anime"
-      ],
-      "filename": "providers/lunarx.js",
-      "enabled": false,
-      "hasSettings": false,
-      "formats": [
-        "m3u8",
-        "mp4"
-      ],
-      "contentLanguage": [
-        "ja",
-        "en",
-        "hi"
-      ],
-      "logo": "https://static.everythingmoe.com/icons/lunaranime.png"
     },
     {
       "id": "saltanime",

@@ -1,5 +1,10 @@
 # Provider verification status
 
+## November 30 published-provider cleanup (Anime X1 1.8.16)
+
+Removed the previously disabled aliases/placeholders from the published manifest: animepahe, anidb, anikototv, aniwaves, anitaku, kurage, animedekho, anime-nexus, lunarx. Their source files remain in the repo for future repairs, but clients will no longer list or load these disabled entries. The 17 enabled anime adapters remain, each with an explicit episode-numbering contract. The current-main Antigravity additions already retained here are AniHosts, AniTVPlus, AniGato, Shonen, and ZokoAnime; other providers in the older Antigravity snapshot were unverified and were not imported. The manifest contract check passes. This does not certify every title or server.
+
+
 ## November 29 seasonal fail-closed fixes (Anime X1 1.8.15)
 
 Closed a remaining wrong-season fallback in the newer AniList-entry adapters. ZokoAnime, AniHosts, AniGato, and Shonen now require Morrow's selected AniList installment plus its local episode coordinate for later-season requests. Shonen also searches only the selected installment title for later seasons; it no longer falls back to a base-series title alias that can route S4E3 to franchise E3. Season 1 and movie behavior is unchanged. The manifest versions for these four adapters are 1.0.1.
