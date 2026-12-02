@@ -152,7 +152,9 @@ function adhEpisodeHosts(html, target) {
 
 // ---- HubCloud / GDFlix ---------------------------------------------------------------------
 function adhNameOk(name, target) {
-  if (target.movie || !name) return true;
+  // A film request answered by a series episode ("Chainsaw Man S01E01" for the Reze Arc film) is the wrong video.
+  if (target.movie) return !/\bS\d{1,2}\s*E\d{1,4}\b/i.test(String(name || ''));
+  if (!name) return true;
   const m = String(name).match(/\bS(\d{1,2})\s*E(\d{1,4})\b/i);
   // Long shows use absolute numbers inside a season pack ("Naruto Shippuden S16E349").
   if (m) return Number(m[1]) === target.season && (Number(m[2]) === target.episode || Number(m[2]) === target.absolute);
@@ -162,11 +164,44 @@ function adhNameOk(name, target) {
 function adhDirect(url) {
   try { return /\.workers\.dev$|\.r2\.cloudflarestorage\.com$|googleusercontent\.com$/i.test(new URL(url).hostname); } catch (_) { return false; }
 }
-async function adhBytesOk(url) {
+function adhGoogle(url) {
+  try { return /(^|\.)googleusercontent\.com$/i.test(new URL(url).hostname); } catch (_) { return false; }
+}
+// Can the player seek in this file? 'seek' = a Range read past the first MB answers 206, 'noseek' = the whole
+// file comes back instead (Google video-downloads does that), 'dead' = refused / not media, 'unknown' = no answer.
+// HEAD first so a server that ignores Range is never asked for the whole file; R2/worker links refuse HEAD (403)
+// but serve ranges, so only a 404/410 HEAD counts as dead.
+async function adhSeekCheck(url) {
+  const media = r => !/text\/|json|html/i.test(r.headers.get('content-type') || '');
+  const get = range => adhFetch(url, { headers: { 'User-Agent': ADH_UA, Range: range } }, 4000);
+  let headRanges = false;
   try {
-    const r = await adhFetch(url, { headers: { 'User-Agent': ADH_UA, Range: 'bytes=0-1' } }, 7000);
-    return (r.status === 200 || r.status === 206) && !/text\/|json/i.test(r.headers.get('content-type') || '');
-  } catch (_) { return false; }
+    const h = await adhFetch(url, { method: 'HEAD', headers: { 'User-Agent': ADH_UA } }, 4000);
+    if (h.status === 404 || h.status === 410) return 'dead';
+    if (h.status >= 200 && h.status < 300) {
+      if (!media(h)) return 'dead';
+      if (!/bytes/i.test(h.headers.get('accept-ranges') || '')) return 'noseek';
+      headRanges = true;
+    }
+  } catch (_) {}
+  try {
+    const r = await get('bytes=1048576-1048577');
+    if (r.status === 200) return media(r) ? 'noseek' : 'dead';
+    if (r.status !== 206) return r.status >= 400 && r.status !== 429 ? 'dead' : 'unknown';
+    if (!media(r)) return 'dead';
+    // Some HubCloud "Download File" workers refuse HEAD and every request over ~2-4 MB (403), including the
+    // open-ended 'bytes=N-' a player sends, so they cannot play at all. A host that refused HEAD (other than
+    // R2/Pixeldrain, which never cap) must also serve a 6 MB slice.
+    if (headRanges || /(^|\.)(r2\.cloudflarestorage\.com|r2\.dev|pixeldrain\.[a-z]+)$/i.test(new URL(url).hostname)) return 'seek';
+    const span = await get('bytes=1048576-7340031');
+    return span.status === 206 ? 'seek' : span.status >= 400 ? 'dead' : 'unknown';
+  } catch (_) { return 'unknown'; }
+}
+// Pixeldrain / FSL link -> {url, server, seek} unless it is dead.
+async function adhSeekable(url, server) {
+  if (!url) return null;
+  const seek = await adhSeekCheck(url);
+  return seek === 'dead' ? null : { url, server, seek };
 }
 async function adhRedirectLink(url, referer, wantParam) {
   let current = url;
@@ -201,9 +236,9 @@ async function adhHubCloud(url, target) {
   for (const m of html.matchAll(/href="(https?:\/\/[^"]+)"/gi)) {
     const h = m[1].replace(/&amp;/g, '&');
     let host = ''; try { host = new URL(h).hostname; } catch (_) { continue; }
-    if (/hubcloud\.[a-z]+$/i.test(host) && /^(?:pixel|gpdl|fsl|10gbps)/i.test(host)) jobs.push(adhRedirectLink(h, 'https://hubcloud.mov/', 'link').then(u => u && { url: u, server: 'HubCloud 10Gbps' }).catch(() => null));
-    else if (/pixeldrain\./i.test(host)) jobs.push(adhPixeldrain(h).then(u => u && { url: u, server: 'HubCloud Pixeldrain' }));
-    else if (adhDirect(h)) { const u = /\s/.test(h) ? encodeURI(h) : h; jobs.push(adhBytesOk(u).then(ok => ok && { url: u, server: 'HubCloud FSL' })); }
+    if (/hubcloud\.[a-z]+$/i.test(host) && /^(?:pixel|gpdl|fsl|10gbps)/i.test(host)) jobs.push(adhRedirectLink(h, 'https://hubcloud.mov/', 'link').then(u => u && { url: u, server: 'HubCloud 10Gbps', seek: 'noseek' }).catch(() => null));
+    else if (/pixeldrain\./i.test(host)) jobs.push(adhPixeldrain(h).then(u => adhSeekable(u, 'HubCloud Pixeldrain')));
+    else if (adhDirect(h)) { const u = /\s/.test(h) ? encodeURI(h) : h; jobs.push(adhSeekable(u, 'HubCloud FSL')); }
   }
   return (await Promise.all(jobs)).filter(Boolean).map(f => Object.assign(f, { name, size }));
 }
@@ -218,8 +253,8 @@ async function adhGdflix(url, target) {
   for (const m of html.matchAll(/<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
     const text = adhDecode(m[2]).toLowerCase();
     const href = new URL(m[1].replace(/&amp;/g, '&'), page).href;
-    if (/instant\s*(?:dl|download)/.test(text)) jobs.push(adhRedirectLink(href, page, 'url').then(u => u && { url: u, server: 'GDFlix Instant' }).catch(() => null));
-    else if (/pixeldrain\./i.test(href)) jobs.push(adhPixeldrain(href).then(u => u && { url: u, server: 'GDFlix Pixeldrain' }));
+    if (/instant\s*(?:dl|download)/.test(text)) jobs.push(adhRedirectLink(href, page, 'url').then(u => u && { url: u, server: 'GDFlix Instant', seek: 'noseek' }).catch(() => null));
+    else if (/pixeldrain\./i.test(href)) jobs.push(adhPixeldrain(href).then(u => adhSeekable(u, 'GDFlix Pixeldrain')));
   }
   return (await Promise.all(jobs)).filter(Boolean).map(f => Object.assign(f, { name, size }));
 }
@@ -245,8 +280,18 @@ async function adhPostStreams(post, target) {
     if (h.gdf && (i === 0 || !h.hub)) jobs.push(adhGdflix(h.gdf, target).then(l => l.map(x => Object.assign(x, { quality: h.quality }))).catch(() => []));
   });
   const found = (await Promise.all(jobs)).flat();
+  // Seekable servers (FSL/R2, Pixeldrain: byte ranges) first, Google files (10Gbps, GDFlix Instant: no ranges,
+  // so no seeking) last; a Google copy is dropped when the same file (same name) has a server that seeks.
+  const fileKey = s => String(s.name || s.quality || '').toLowerCase();
+  const seekFiles = new Set(found.filter(s => s.seek === 'seek').map(fileKey));
+  const tier = s => s.seek === 'seek' ? 0 : adhGoogle(s.url) || s.seek === 'noseek' ? 2 : 1;
+  const ordered = found
+    .filter(s => !(adhGoogle(s.url) && seekFiles.has(fileKey(s))))
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => tier(a.s) - tier(b.s) || a.i - b.i)
+    .map(x => x.s);
   const show = post.title.replace(/\s+(?:in\s+)?(?:official\s+)?hindi\b[\s\S]*$/i, '').trim();
-  return found.map(s => ({
+  return ordered.map(s => ({
     name: 'AnimeDubHindi | ' + s.server + ' [Hindi]',
     title: (s.name || (show + (target.movie ? '' : ' · E' + target.episode))) + (s.size ? ' · ' + s.size : '') + ' · Multi Audio',
     url: s.url,
@@ -254,7 +299,8 @@ async function adhPostStreams(post, target) {
     type: /\.mkv\b/i.test(s.name) ? 'mkv' : 'mp4',
     language: 'hi',
     headers: { 'User-Agent': ADH_UA },
-    subtitles: []
+    subtitles: [],
+    behaviorHints: tier(s) === 2 ? { seekable: false } : undefined
   }));
 }
 

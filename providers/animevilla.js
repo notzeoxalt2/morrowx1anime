@@ -125,10 +125,10 @@ function avRanges(html, target) {
     const label = avDecode(m[1]), url = m[2].replace(/&amp;/g, '&');
     if (items.some(x => x.url === url)) continue;
     const slug = url.replace(/\/+$/, '').split('/').pop();
-    const quality = (label.match(/(480p|720p|1080p|2160p|4k)/i) || slug.match(/(?:^|-)(480p|720p|1080p|2160p)(?:-|$)/i) || [])[1] || '';
+    const quality = (label.match(/\b(480p|720p|1080p|2160p|4k)\b/i) || slug.match(/(?:^|-)(480p|720p|1080p|2160p)(?:-|$)/i) || [])[1] || '';
     const r = label.match(/episode\s*0*(\d+)\s*(?:-|to)\s*0*(\d+)/i) || slug.match(/-(\d+)-(\d+)-hd$/i);
     const single = label.match(/episode\s*0*(\d+)\s*$/i);
-    const s = label.match(/^\s*S(\d+)/i) || slug.match(/^s(\d+)-/i);
+    const s = label.match(/^\s*S(\d+)\b/i) || slug.match(/^s(\d+)-/i);
     items.push({ url, quality, from: r ? Number(r[1]) : single ? Number(single[1]) : null, to: r ? Number(r[2]) : single ? Number(single[1]) : null, season: s ? Number(s[1]) : null });
   }
   let out = items;
@@ -164,6 +164,44 @@ async function avHubLinks(range, target, referer) {
 function avDirect(url) {
   try { const h = new URL(url).hostname; return /\.workers\.dev$|\.r2\.dev$|\.r2\.cloudflarestorage\.com$|googleusercontent\.com$/i.test(h); } catch (_) { return false; }
 }
+function avGoogle(url) {
+  try { return /(^|\.)googleusercontent\.com$/i.test(new URL(url).hostname); } catch (_) { return false; }
+}
+// Can the player seek in this file? 'seek' = a Range read past the first MB answers 206, 'noseek' = the whole
+// file comes back instead (Google video-downloads does that), 'dead' = refused / not media, 'unknown' = no answer.
+// HEAD first so a server that ignores Range is never asked for the whole file; R2/worker links refuse HEAD (403)
+// but serve ranges, so only a 404/410 HEAD counts as dead.
+async function avSeekCheck(url) {
+  const media = r => !/text\/|json|html/i.test(r.headers.get('content-type') || '');
+  const get = range => avFetch(url, { headers: { 'User-Agent': AV_UA, Range: range } }, 4000);
+  let headRanges = false;
+  try {
+    const h = await avFetch(url, { method: 'HEAD', headers: { 'User-Agent': AV_UA } }, 4000);
+    if (h.status === 404 || h.status === 410) return 'dead';
+    if (h.status >= 200 && h.status < 300) {
+      if (!media(h)) return 'dead';
+      if (!/bytes/i.test(h.headers.get('accept-ranges') || '')) return 'noseek';
+      headRanges = true;
+    }
+  } catch (_) {}
+  try {
+    const r = await get('bytes=1048576-1048577');
+    if (r.status === 200) return media(r) ? 'noseek' : 'dead';
+    if (r.status !== 206) return r.status >= 400 && r.status !== 429 ? 'dead' : 'unknown';
+    if (!media(r)) return 'dead';
+    // Some HubCloud "Download File" workers refuse HEAD and every request over ~2-4 MB (403), including the
+    // open-ended 'bytes=N-' a player sends, so they cannot play at all. A host that refused HEAD (other than
+    // R2/Pixeldrain, which never cap) must also serve a 6 MB slice.
+    if (headRanges || /(^|\.)(r2\.cloudflarestorage\.com|r2\.dev|pixeldrain\.[a-z]+)$/i.test(new URL(url).hostname)) return 'seek';
+    const span = await get('bytes=1048576-7340031');
+    return span.status === 206 ? 'seek' : span.status >= 400 ? 'dead' : 'unknown';
+  } catch (_) { return 'unknown'; }
+}
+async function avSeekable(url, server) {
+  if (!url) return null;
+  const seek = await avSeekCheck(url);
+  return seek === 'dead' ? null : { url, server, seek };
+}
 async function avTenGbps(url) {
   let current = url;
   for (let hop = 0; hop < 5; hop++) {
@@ -188,8 +226,9 @@ async function avPixeldrain(url) {
 }
 // Episode files are named "S1E03 - 1080p - Show - HindiDubbed4u.In.mkv".
 function avNameOk(name, target) {
-  if (target.movie) return true;
-  const sn = String(name).match(/season\s*0*(\d+)/i);
+  // A film request answered by a series episode ("S1E01 - Chainsaw Man" for the Reze Arc film) is the wrong video.
+  if (target.movie) return !/\bS\d{1,2}\s*E\d{1,4}\b/i.test(String(name || ''));
+  const sn = String(name).match(/\bseason\s*0*(\d+)\b/i);
   if (sn && Number(sn[1]) !== target.season) return false;
   const m = String(name).match(/\bS(\d{1,2})\s*E(\d{1,4})\b/i) || String(name).match(/\bE(?:p(?:isode)?)?\s*0*(\d{1,4})\b/i);
   if (!m) return true;
@@ -209,13 +248,13 @@ async function avHubCloud(driveUrl, target) {
   const jobs = [];
   for (const h of hrefs) {
     let host = ''; try { host = new URL(h).hostname; } catch (_) { continue; }
-    if (/hubcloud\.[a-z]+$/i.test(host) && /^(?:pixel|gpdl|fsl|10gbps)/i.test(host)) jobs.push(avTenGbps(h).then(u => u && { url: u, server: '10Gbps' }).catch(() => null));
-    else if (/pixeldrain\./i.test(host)) jobs.push(avPixeldrain(h).then(u => u && { url: u, server: 'Pixeldrain' }));
+    if (/hubcloud\.[a-z]+$/i.test(host) && /^(?:pixel|gpdl|fsl|10gbps)/i.test(host)) jobs.push(avTenGbps(h).then(u => u && { url: u, server: '10Gbps', seek: 'noseek' }).catch(() => null));
+    else if (/pixeldrain\./i.test(host)) jobs.push(avPixeldrain(h).then(u => avSeekable(u, 'Pixeldrain')));
     // Direct worker/R2 links: some public r2.dev buckets answer 403, so keep only ones that serve bytes.
-    else if (avDirect(h)) { const u = /\s/.test(h) ? encodeURI(h) : h; jobs.push(avMediaOk(u).then(ok => ok && { url: u, server: 'FSL' })); }
+    else if (avDirect(h)) { const u = /\s/.test(h) ? encodeURI(h) : h; jobs.push(avSeekable(u, 'FSL')); }
   }
   const found = (await Promise.all(jobs)).filter(Boolean);
-  return found.map(f => ({ url: /\s/.test(f.url) ? encodeURI(f.url) : f.url, server: f.server, name, size, quality }));
+  return found.map(f => ({ url: /\s/.test(f.url) ? encodeURI(f.url) : f.url, server: f.server, seek: f.seek, name, size, quality }));
 }
 
 // ---- site's own player (/watch/ posts) ------------------------------------------------------
@@ -280,14 +319,22 @@ async function avPostStreams(post, target) {
     name: 'AnimeVilla | HLS · Multi Audio [Hindi]', title: label + ' · Hindi/Tamil/Telugu/English/Japanese audio', url: s.url,
     quality: s.quality, type: 'm3u8', language: 'hi', headers: { 'User-Agent': AV_UA, Referer: AV_SITE + '/' }, subtitles: []
   });
-  for (const s of hub) {
-    if (out.some(x => x.url === s.url)) continue;
-    out.push({
-      name: 'AnimeVilla | HubCloud ' + s.server + ' [Hindi]', title: (s.name || label) + (s.size ? ' · ' + s.size : ''), url: s.url,
-      quality: s.quality, type: /\.mkv/i.test(s.name) ? 'mkv' : 'mp4', language: 'hi', headers: { 'User-Agent': AV_UA }, subtitles: []
-    });
-  }
-  return out;
+  // HubCloud: seekable servers (Pixeldrain, FSL/R2: byte ranges) first, Google 10Gbps files (no ranges, so no
+  // seeking) last; a Google copy is dropped when the same file (same name) has a server that seeks.
+  const fileKey = s => String(s.name || s.quality || '').toLowerCase();
+  const seekFiles = new Set(hub.filter(s => s.seek === 'seek').map(fileKey));
+  const noSeek = s => avGoogle(s.url) || s.seek === 'noseek';
+  const files = hub.filter(s => !(avGoogle(s.url) && seekFiles.has(fileKey(s))));
+  const toStream = s => ({
+    name: 'AnimeVilla | HubCloud ' + s.server + ' [Hindi]', title: (s.name || label) + (s.size ? ' · ' + s.size : ''), url: s.url,
+    quality: s.quality, type: /\.mkv\b/i.test(s.name) ? 'mkv' : 'mp4', language: 'hi', headers: { 'User-Agent': AV_UA }, subtitles: [],
+    behaviorHints: noSeek(s) ? { seekable: false } : undefined
+  });
+  // Order: seekable HubCloud files, the site's own HLS, files not confirmed either way, then Google files.
+  const all = files.filter(s => s.seek === 'seek').map(toStream).concat(out,
+    files.filter(s => s.seek !== 'seek' && !noSeek(s)).map(toStream), files.filter(noSeek).map(toStream));
+  const seen = new Set();
+  return all.filter(s => !seen.has(s.url) && seen.add(s.url));
 }
 
 async function getStreams(tmdbId, mediaType, season, episode) {
@@ -298,7 +345,10 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     if (!posts.length) return [];
     const all = (await Promise.all(posts.slice(0, 2).map(p => avPostStreams(p, target).catch(() => [])))).flat();
     const seen = new Set();
-    return all.filter(s => !seen.has(s.url) && seen.add(s.url));
+    // Files that cannot seek go last across both posts too (stable order otherwise).
+    const late = s => (s.behaviorHints && s.behaviorHints.seekable === false ? 1 : 0);
+    return all.filter(s => !seen.has(s.url) && seen.add(s.url))
+      .map((s, i) => ({ s, i })).sort((a, b) => late(a.s) - late(b.s) || a.i - b.i).map(x => x.s);
   } catch (_) { return []; }
 }
 

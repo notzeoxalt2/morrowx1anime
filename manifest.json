@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.17.2",
+  "version": "1.17.3",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -349,7 +349,7 @@
       "id": "anigato",
       "name": "AniGato",
       "description": "AniGato (anigato.lol) Sub & Dub HLS with multi-language subtitles",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -475,7 +475,7 @@
       "id": "rareanimes",
       "name": "RareAnimes",
       "description": "Rare Toons India Hindi dubs: Google-video MKV verified against TMDB season/episode, with HubCloud (10Gbps/FSL/pixeldrain) fallback.",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "author": "Morrow",
       "supportedTypes": [
         "anime",
@@ -597,7 +597,7 @@
       "id": "animevilla",
       "name": "AnimeVilla",
       "description": "Hindi-dubbed anime & Doraemon movies from animevilla.org: HubCloud 10Gbps/Pixeldrain/FSL MKVs plus own multi-audio HLS; TMDB-season numbering with file-name episode check",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -618,7 +618,7 @@
       "id": "animedubhindi",
       "name": "AnimeDubHindi",
       "description": "Official Hindi/multi-audio anime dubs from animedubhindi.link: HubCloud 10Gbps/Pixeldrain/FSL and GDFlix Instant MKVs with Hindi/Tamil/Telugu/English/Japanese audio; shortener/GDTot links skipped",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "author": "Morrow",
       "supportedTypes": [
         "anime"

@@ -15,6 +15,10 @@ async function agFetch(url, opts = {}, timeoutMs = 8000) {
   } finally { if (timer) clearTimeout(timer); }
 }
 
+function agIsFile(url) {
+  return /\.(?:mp4|mkv|webm)(?:[?#]|$)/i.test(url) && !/\.m3u8/i.test(url);
+}
+
 async function agResolveId(id, mediaType) {
   const ctx = globalThis.MORROW_MEDIA_CONTEXT || {};
   let anilistId = Number(ctx.anilistId) || null;
@@ -80,7 +84,9 @@ async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
             name: `AniGato (${s.serverName || s.name || 'Server'}) [${isDub ? 'DUB' : 'SUB'}] • ${s.quality || 'Auto'}`,
             title: `${title} • Episode ${ep} | AniGato [${isDub ? 'DUB' : 'SUB'}]`,
             url: absUrl,
-            type: 'm3u8',
+            // Films come as a whole MP4 (/api/media/local/<id>.mp4, byte ranges: seekable); typed as HLS the
+            // player opened it with the playlist loader. Episodes are complete VOD playlists (#EXT-X-ENDLIST).
+            type: agIsFile(absUrl) ? 'mp4' : 'm3u8',
             quality: s.quality || 'Auto',
             language: isDub ? 'en' : 'ja',
             headers: { Referer: AG_ORIGIN + '/', Origin: AG_ORIGIN, 'User-Agent': AG_UA },

@@ -16,6 +16,7 @@ const RA_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHT
 const RA_TMDB_KEY = (typeof globalThis !== "undefined" && globalThis.TMDB_API_KEY) || "439c478a771f35c05022f9feabcca01c";
 const RA_TIMEOUT = 10000;
 const RA_CHECK_TIMEOUT = 6000;
+const RA_SEEK_TIMEOUT = 4000;
 
 function raFetch(url, options, timeoutMs) {
   const ms = timeoutMs || RA_TIMEOUT;
@@ -267,6 +268,42 @@ async function raCheckLink(url, headers) {
   }
 }
 
+// Can the player seek in this file? "seek" = a Range read past the first MB answers 206, "noseek" = the server
+// sends the whole file instead (Google video-downloads does), "dead" = refused / not media, "unknown" = no answer.
+// HEAD first so a server that ignores Range is never asked for the whole file; some workers refuse HEAD (403)
+// but serve ranges, so only a 404/410 HEAD counts as dead.
+async function raSeekCheck(url, headers) {
+  const isMedia = res => !/text\/|json|html/i.test(String(res.headers.get("content-type") || ""));
+  const get = range => raFetch(url, { headers: Object.assign({}, headers || {}, { Range: range }) }, RA_SEEK_TIMEOUT);
+  let headRanges = false;
+  try {
+    const head = await raFetch(url, { method: "HEAD", headers: headers || {} }, RA_SEEK_TIMEOUT);
+    if (head && (head.status === 404 || head.status === 410)) return "dead";
+    if (head && head.status >= 200 && head.status < 300) {
+      if (!isMedia(head)) return "dead";
+      if (!/bytes/i.test(head.headers.get("accept-ranges") || "")) return "noseek";
+      headRanges = true;
+    }
+  } catch (e) {}
+  try {
+    const res = await get("bytes=1048576-1048577");
+    if (!res || !res.status) return "unknown";
+    if (res.status === 200) return isMedia(res) ? "noseek" : "dead";
+    if (res.status !== 206) return res.status >= 400 && res.status !== 429 ? "dead" : "unknown";
+    if (!isMedia(res)) return "dead";
+    // Some HubCloud "Download File" workers refuse HEAD and every request over ~2-4 MB (403), including the
+    // open-ended "bytes=N-" a player sends, so they cannot play at all. A host that refused HEAD (other than
+    // R2/Pixeldrain, which never cap) must also serve a 6 MB slice.
+    if (headRanges || /(^|\.)(r2\.cloudflarestorage\.com|r2\.dev|pixeldrain\.[a-z]+)$/i.test(new URL(url).hostname)) return "seek";
+    const span = await get("bytes=1048576-7340031");
+    return span && span.status === 206 ? "seek" : span && span.status >= 400 ? "dead" : "unknown";
+  } catch (e) {
+    return "unknown";
+  }
+}
+
+function raIsGoogle(url) { return /(^|\.)googleusercontent\.com$/i.test((url.match(/^https?:\/\/([^/?#]+)/i) || [])[1] || ""); }
+
 // Slice one balanced {...} JSON object starting at `start` (string-aware).
 function raJsonObjectAt(text, start) {
   let depth = 0, inStr = false, esc = false;
@@ -325,6 +362,8 @@ async function raStreambeta(url, target) {
         quality: cfg.currentQuality || raQuality(cfg.downloadQualityLabel) || "",
         language: hindi ? "hi" : "",
         fileName: String(cfg.sourceUrl || "").split("/").pop() || "",
+        fileId: raFileId(url),
+        seek: google && candidate === google ? "noseek" : "",
         showTitle: cfg.title || "",
         mkv: !!cfg.isMKV
       });
@@ -355,8 +394,18 @@ async function raResolveTenGbps(url) {
   return null;
 }
 
-// HubCloud drive page -> gamerxyt -> direct links (only working ones are kept).
-async function raHubCloud(driveUrl) {
+// streambeta "?url=<id>" and hubcloud "/drive/<id>" use the same file id.
+function raFileId(url) {
+  try {
+    const u = new URL(url);
+    return u.searchParams.get("url") || (u.pathname.match(/\/drive\/([A-Za-z0-9_-]+)/) || [])[1] || "";
+  } catch (e) { return ""; }
+}
+
+// HubCloud drive page -> gamerxyt -> direct links (only working ones are kept). Each link carries
+// `seek` ("seek"/"noseek"/"unknown"). With skipGoogle the 10Gbps button (a Google video-downloads file that
+// cannot seek) is not resolved: the caller already has that file from streambeta and only wants other servers.
+async function raHubCloud(driveUrl, skipGoogle) {
   const page = await raText(driveUrl, RA_BASE + "/");
   const next = page.match(/var\s+url\s*=\s*'([^']+)'/);
   if (!next) return [];
@@ -374,17 +423,22 @@ async function raHubCloud(driveUrl) {
     if (seen[href] || /\/tg\/go|telegram|\.zip(\?|$)/i.test(href)) continue;
     seen[href] = true;
     if (raIsTenGbps(href) && /^(pixel|gpdl|10gbps)/i.test(new URL(href).hostname)) {
-      jobs.push(raResolveTenGbps(href).then(u => u && { url: u, server: "10Gbps" }));
+      if (!skipGoogle) jobs.push(raResolveTenGbps(href).then(u => u && { url: u, server: "10Gbps" }));
     } else if (/pixeldrain\.[a-z]+\/u\/([A-Za-z0-9]+)/i.test(href)) {
       const pid = href.match(/pixeldrain\.[a-z]+\/u\/([A-Za-z0-9]+)/i)[1];
       jobs.push(raJson("https://pixeldrain.dev/api/file/" + pid + "/info").then(j => j && j.id ? { url: "https://pixeldrain.dev/api/file/" + pid + "?download", server: "Pixeldrain" } : null));
     } else if (/fsl/i.test(text) || /\.r2\.dev\/|r2\.cloudflarestorage\.com|workers\.dev/i.test(href)) {
-      jobs.push(Promise.resolve({ url: href, server: /fslv2/i.test(text) ? "FSLv2" : "FSL" }));
+      // FSL file names keep their spaces and brackets; the player needs them escaped.
+      jobs.push(Promise.resolve({ url: /\s/.test(href) ? encodeURI(href) : href, server: /fslv2/i.test(text) ? "FSLv2" : "FSL" }));
     }
   }
   const found = (await Promise.all(jobs.map(j => j.catch(() => null)))).filter(Boolean);
-  const checked = await Promise.all(found.map(f => raCheckLink(f.url, { "User-Agent": RA_UA }).then(state => state === "dead" ? null : f)));
-  return checked.filter(Boolean).map(f => Object.assign(f, { fileName: title, size, quality: raQuality(title) }));
+  const checked = await Promise.all(found.map(async f => {
+    if (raIsGoogle(f.url)) return (await raCheckLink(f.url, { "User-Agent": RA_UA })) === "dead" ? null : Object.assign(f, { seek: "noseek" });
+    const seek = await raSeekCheck(f.url, { "User-Agent": RA_UA });
+    return seek === "dead" ? null : Object.assign(f, { seek });
+  }));
+  return checked.filter(Boolean).map(f => Object.assign(f, { fileName: title, size, quality: raQuality(title), fileId: raFileId(driveUrl) }));
 }
 
 async function getStreams(tmdbId, mediaType, season, episode) {
@@ -425,8 +479,26 @@ async function getStreams(tmdbId, mediaType, season, episode) {
           if (r && r.streambeta) streambetas[r.streambeta] = true;
           if (r && r.hubcloud) hubs[r.hubcloud] = true;
         });
-        const sbResults = await Promise.all(Object.keys(streambetas).map(u => raStreambeta(u, Object.assign({ postHindi }, target)).catch(() => [])));
-        sbResults.flat().forEach(r => out.push(Object.assign(r, { dub: line.label })));
+        // A streambeta file id is also that file's HubCloud drive id. The drive page can offer servers that
+        // seek (FSL, Pixeldrain), unlike the Google file streambeta plays, so it is read alongside; its links are
+        // used only for files streambeta matched to the requested title/episode.
+        const hubById = {};
+        Object.keys(hubs).forEach(h => { if (raFileId(h)) hubById[raFileId(h)] = h; });
+        const sbIds = Object.keys(streambetas).map(raFileId).filter((id, i, all) => id && all.indexOf(id) === i);
+        const [sbResults, extraResults] = await Promise.all([
+          Promise.all(Object.keys(streambetas).map(u => raStreambeta(u, Object.assign({ postHindi }, target)).catch(() => []))),
+          Promise.all(sbIds.map(id => raHubCloud(hubById[id] || "https://hubcloud.mov/drive/" + id, true).catch(() => [])))
+        ]);
+        const matched = {};
+        sbResults.flat().forEach(r => {
+          if (r.fileId) matched[r.fileId] = r;
+          out.push(Object.assign(r, { dub: line.label }));
+        });
+        extraResults.flat().forEach(r => {
+          const sb = matched[r.fileId];
+          if (!sb || r.seek === "noseek") return;
+          out.push(Object.assign(r, { dub: line.label, language: sb.language, quality: sb.quality || r.quality }));
+        });
         if (!out.length) {
           const hubResults = await Promise.all(Object.keys(hubs).map(u => raHubCloud(u).catch(() => [])));
           hubResults.flat().forEach(r => {
@@ -441,10 +513,21 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       return perLine.flat().map(r => Object.assign(r, { postTitle: post.title }));
     }));
 
+    // Seekable servers first, Google video-downloads files (no byte ranges, so no seeking) last; a Google
+    // file is dropped when the same file (same id) has a server that seeks.
+    const all = results.flat().filter(r => r && r.url);
+    const seekableFile = {};
+    all.forEach(r => { if (r.seek === "seek" && r.fileId) seekableFile[r.fileId] = true; });
+    const tier = r => r.seek === "seek" ? 0 : raIsGoogle(r.url) || r.seek === "noseek" ? 2 : 1;
+    const ordered = all
+      .filter(r => !(raIsGoogle(r.url) && r.fileId && seekableFile[r.fileId]))
+      .map((r, i) => ({ r, i }))
+      .sort((a, b) => tier(a.r) - tier(b.r) || a.i - b.i)
+      .map(x => x.r);
     const seen = {};
     const streams = [];
-    results.flat().forEach(r => {
-      if (!r || !r.url || seen[r.url]) return;
+    ordered.forEach(r => {
+      if (seen[r.url]) return;
       seen[r.url] = true;
       const quality = r.quality || raQuality(r.fileName) || "HD";
       const dub = r.dub && !/^hindi$/i.test(r.dub) ? r.dub + " · " : "";
@@ -456,7 +539,8 @@ async function getStreams(tmdbId, mediaType, season, episode) {
         quality,
         language: r.language || undefined,
         type: "url",
-        headers: { "User-Agent": RA_UA }
+        headers: { "User-Agent": RA_UA },
+        behaviorHints: tier(r) === 2 ? { seekable: false } : undefined
       });
     });
     return streams;
