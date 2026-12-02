@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.8.20",
+  "version": "1.9.0",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -378,6 +378,67 @@
         "anime"
       ],
       "filename": "providers/anigato.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "aniclover",
+      "name": "AniClover",
+      "description": "AniClover anime by AniList id (zanora HLS, sub/dub, multi-language VTT subtitles)",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/aniclover.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en",
+        "hi"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "anipm",
+      "name": "ani.pm",
+      "description": "ani.pm partner embed by AniList id (settlar HLS, sub/dub, many subtitle tracks)",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/anipm.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "fanime",
+      "name": "FAnime",
+      "description": "fanime.tv vidstream HLS (sub/dub, VTT subtitles), matched via AniList titles/year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/fanime.js",
       "enabled": true,
       "formats": [
         "m3u8"
