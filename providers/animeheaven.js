@@ -28,7 +28,7 @@ async function ahFetch(url, options) {
   try {
     const r = await Promise.race([
       fetch(url, { ...options, headers: { 'User-Agent': AH_UA, Referer: AH_ROOT+'/', ...(options && options.headers || {}) } }),
-      new Promise((_,reject) => { timer=setTimeout(() => reject(new Error('AnimeHeaven request timed out')),3000); })
+      new Promise((_,reject) => { timer=setTimeout(() => reject(new Error('AnimeHeaven request timed out')),(options&&options.timeoutMs)||7000); })
     ]);
     if (!r.ok) throw new Error('AnimeHeaven HTTP '+r.status);
     return r;
@@ -82,8 +82,20 @@ async function getStreams(id, mediaType='tv', season=1, episode=1) {
     const expected=identity.aliases.map(ahNorm);
     const preferred=ahNorm(identity.title);
     const candidates=new Map();
-    for (const query of [...new Set(identity.aliases)].slice(0,3)) {
-      const html=await (await ahFetch(AH_ROOT+'/search.php?s='+encodeURIComponent(query))).text();
+    // The site search finds nothing for typographic apostrophes ("Frieren: Beyond Journey’s End"),
+    // so also send the ASCII spelling. Searches are independent: run them together.
+    const queries=[];
+    for (const alias of identity.aliases.slice(0,3)) for (const q of [alias,String(alias).replace(/[\u2018\u2019\u02bc]/g,"'")])
+      if (q&&!queries.includes(q)) queries.push(q);
+    // A search occasionally fails or comes back without its result list; ask once more before giving up.
+    const searchOnce=q=>ahFetch(AH_ROOT+'/search.php?s='+encodeURIComponent(q)).then(r=>r.text()).catch(()=>'');
+    const pages=await Promise.all(queries.slice(0,4).map(async q=>{
+      const html=await searchOnce(q);
+      if(/similarname/i.test(html))return html;
+      await new Promise(resolve=>setTimeout(resolve,400));
+      return searchOnce(q);
+    }));
+    for (const html of pages) {
       const re=/<div\b[^>]*class=['"][^'"]*similarname[^'"]*['"][^>]*>\s*<a\b[^>]*href=['"](anime\.php\?[^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
       let m;
       while ((m=re.exec(html))) {
@@ -110,7 +122,13 @@ async function getStreams(id, mediaType='tv', season=1, episode=1) {
       let matches=[...candidates.values()].filter(s=>s.dub===dub&&s.installment&&ahNorm(s.title.replace(/\s*\((?:English\s+)?Dub(?:bed)?\)\s*$/i,''))===preferred);
       if(!matches.length)matches=[...candidates.values()].filter(s=>s.dub===dub&&s.installment);
       if(!matches.length)matches=[...candidates.values()].filter(s=>s.dub===dub&&!s.installment&&expected.includes(ahNorm(s.title)));
-      if(identity.season<=1)matches=[...candidates.values()].filter(s=>s.dub===dub&&expected.includes(ahNorm(s.title)));
+      if(identity.season<=1){
+        // Aliases can name sibling series ("Naruto: Shippuden" under Naruto, "... Season 2" under
+        // Frieren), so the page named exactly like the requested title wins; other aliases are a fallback.
+        const unDub=s=>ahNorm(s.title.replace(/\s*\((?:English\s+)?Dub(?:bed)?\)\s*$/i,''));
+        matches=[...candidates.values()].filter(s=>s.dub===dub&&unDub(s)===preferred);
+        if(!matches.length)matches=[...candidates.values()].filter(s=>s.dub===dub&&expected.includes(unDub(s)));
+      }
       return matches.length===1?matches[0]:null;
     }).filter(Boolean);
     const result=[];
@@ -142,11 +160,20 @@ async function getStreams(id, mediaType='tv', season=1, episode=1) {
         if (/^https:\/\/[^/]+\.animeheaven\.me\/video\.mp4\?/.test(url) && new URL(url).search.slice(1).split('&')[0]===key && !urls.includes(url)) urls.push(url);
       }
       const mediaHeaders={Referer:AH_ROOT+'/gate.php','User-Agent':AH_UA};
-      // AnimeHeaven's first two fallback hosts can return 404 before its working
-      // RT host responds. A short HEAD preflight incorrectly discarded that
-      // valid route in Morrow's embedded runtime; return site-published links
-      // and let the player/proxy establish actual playback readiness.
-      for(const url of urls){
+      // Probe each published host with a 2-byte range request (no playback) and keep only hosts
+      // that serve a full-length MP4; the site lists dead fallback hosts and "&error" copies.
+      const live=(await Promise.all(urls.map(async url=>{
+        try{
+          const r=await ahFetch(url,{headers:{...mediaHeaders,Range:'bytes=0-1'},timeoutMs:6000});
+          const total=Number((r.headers.get('content-range')||'').split('/')[1])||Number(r.headers.get('content-length'))||0;
+          return /^video\//i.test(r.headers.get('content-type')||'')&&total>20e6?{url,total}:null;
+        }catch(_){return null;}
+      }))).filter(Boolean);
+      const seenFiles=new Set();
+      for(const {url,total} of live){
+        const fileKey=new URL(url).hostname+'|'+total;
+        if(seenFiles.has(fileKey))continue;
+        seenFiles.add(fileKey);
         const server=new URL(url).hostname.split('.')[0].toUpperCase();
         result.push({provider:'AnimeHeaven',name:'AnimeHeaven | '+server+' ['+(show.dub?'DUB':'SUB')+']',
           title:ahStreamTitle(show.title,identity,server),url,type:'mp4',quality:'Auto',language:show.dub?'en':'ja',headers:mediaHeaders});

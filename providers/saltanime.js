@@ -53,7 +53,14 @@ function saltHostIdentity(html,target) {
   const ep=title.match(/(?:\bS(\d{1,3})E(\d{1,5})\b|\b(?:episode|ep)\s*[-.:]?\s*(\d{1,5})\b|\b(\d{1,3})x(\d{1,5})\b)/i);
   if(!ep)return true;
   const uploadTitle=saltUploadTitlePrefix(title,ep.index);
-  if(!target.titles.some(t=>saltNorm(t)&&saltNorm(t)===uploadTitle))return false;
+  // Later installments are uploaded under the series name ("Jujutsu Kaisen Season - 02 - Episode 3"),
+  // not the AniList entry title. Like AnimeSalt, accept the selected catalog's own slug as a prefix;
+  // the episode page itself was already chosen by season and episode.
+  const catalogNorm=saltNorm(target.catalogSlug||'');
+  const catalogTitleAlias=catalogNorm&&uploadTitle.startsWith(catalogNorm)&&uploadTitle.length-catalogNorm.length<=24;
+  if(!target.titles.some(t=>saltNorm(t)&&saltNorm(t)===uploadTitle)&&!catalogTitleAlias)return false;
+  const labelledSeason=uploadTitle.match(/\bseason 0*(\d{1,2})\b/);
+  if(labelledSeason&&target.sourceSeason&&Number(labelledSeason[1])!==target.sourceSeason)return false;
   const uploadEpisode=Number(ep[2]||ep[3]||ep[5]);
   if(uploadEpisode!==target.sourceEpisode&&uploadEpisode!==target.relativeEpisode)return false;
   if((ep[1]||ep[4])&&Number(ep[1]||ep[4])!==target.sourceSeason)return false;
@@ -93,8 +100,15 @@ function saltSearchQueries(titles) {
 async function saltCatalog(target) {
   const hits=[];
   /* Search queries are independent: run them together (was 3-5 sequential round trips), merge in query order. */
-  const pages=await Promise.all(saltSearchQueries(target.titles).map(async title=>{const search=SALT_CONFIG.base+(SALT_CONFIG.search==='php'?'/search.php?search=':'/?s=')+encodeURIComponent(title);try{const r=await saltFetch(search,{headers:saltHeaders(SALT_CONFIG.base+'/')});if(!r.ok)return [];return saltPageLinks(await r.text(),r.url||search,target.tv?'series|anime':'movie|movies');}catch(_) {return [];}}));
-  for(const links of pages)for(const link of links){if(target.titles.some(t=>saltNorm(t)&&(saltNorm(t)===saltNorm(link.slug)||saltNorm(t)===saltNorm(link.label)))&&!hits.some(v=>v.url.replace(/\/$/,'')===link.url.replace(/\/$/,'')))hits.push(link);}
+  const queries=saltSearchQueries(target.titles);
+  const pages=await Promise.all(queries.map(async title=>{const search=SALT_CONFIG.base+(SALT_CONFIG.search==='php'?'/search.php?search=':'/?s=')+encodeURIComponent(title);/* saltanime.in intermittently answers a search with an empty result page (same query, same headers); ask once more before concluding the title is missing. */for(let attempt=0;attempt<2;attempt++){try{const r=await saltFetch(search,{headers:saltHeaders(SALT_CONFIG.base+'/')});if(!r.ok)return [];const links=saltPageLinks(await r.text(),r.url||search,target.tv?'series|anime':'movie|movies');if(links.length||attempt)return links;}catch(_) {return [];}await new Promise(resolve=>setTimeout(resolve,400));}return [];}));
+  /* Title aliases can name sibling series too (TMDB lists "Naruto: Shippuden" under Naruto), so
+     first take a catalog row named exactly like a query, in query order (installment title first,
+     then the series title); only then fall back to one unique match across all aliases. */
+  const same=(link,title)=>saltNorm(title)&&(saltNorm(title)===saltNorm(link.slug)||saltNorm(title)===saltNorm(link.label));
+  const unique=list=>list.filter((link,i)=>list.findIndex(v=>v.url.replace(/\/$/,'')===link.url.replace(/\/$/,''))===i);
+  for(let i=0;i<queries.length&&!hits.length;i++){const exact=unique(pages[i].filter(link=>same(link,queries[i])));if(exact.length===1)hits.push(exact[0]);}
+  if(!hits.length)hits.push(...unique(pages.flat().filter(link=>target.titles.some(t=>same(link,t)))));
   if(hits.length!==1)return null;
   const r=await saltFetch(hits[0].url,{headers:saltHeaders(SALT_CONFIG.base+'/')});if(!r.ok)return null;const html=await r.text();const title=html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
   if(title&&!target.titles.some(t=>saltNorm(t)&&saltNorm(t)===saltNorm(title[1])))return null;
@@ -280,7 +294,7 @@ async function saltMegaSource(actual,html,embed) {
   }catch(_){return [];}
 }
 async function getStreams(id,mediaType='tv',season=1,episode=1) {
-  try {const target=await saltMetadata(id,mediaType,episode);if(!target)return [];target.requestedSeason=Math.max(1,parseInt(season,10)||1);target.requestedEpisode=Math.max(1,parseInt(episode,10)||1);const catalog=await saltCatalog(target);if(!catalog)return [];const ep=await saltFindEpisode(catalog,target,target.requestedSeason);if(!ep)return [];Object.assign(target,ep);const r=await saltFetch(ep.url,{headers:saltHeaders(catalog.url)});if(!r.ok)return [];const actual=r.url||ep.url;if(new URL(actual).pathname.replace(/\/$/,'')!==new URL(ep.url).pathname.replace(/\/$/,''))return [];const html=await r.text();if(target.tv&&!saltPageLinks(html,actual,'series|anime').some(v=>saltNorm(v.slug)===saltNorm(catalog.slug)))return [];const embeds=saltEmbeds(html,actual),seen={},settled=await Promise.all(embeds.map(v=>saltResolve(v,target,actual,0,{}).catch(()=>[]))),out=[];for(const src of settled.flat()){if(out.some(v=>v.url===src.url&&v.language===src.language))continue;const audio=/multi-audio/i.test(src.label)?'Multi-Audio':src.language==='ja'?'SUB':src.language==='en'?'DUB':src.language==='und'?'Audio unspecified':src.language.toUpperCase();out.push({name:SALT_CONFIG.name+' | '+src.label+' ['+audio+']',title:target.titles[0]+(target.tv?' · S'+target.requestedSeason+' E'+target.requestedEpisode:''),url:src.url,type:src.type,quality:src.quality,language:src.language,provider:SALT_CONFIG.name,headers:src.headers,subtitles:src.subtitles});}return out;
+  try {const target=await saltMetadata(id,mediaType,episode);if(!target)return [];target.requestedSeason=Math.max(1,parseInt(season,10)||1);target.requestedEpisode=Math.max(1,parseInt(episode,10)||1);const catalog=await saltCatalog(target);if(!catalog)return [];target.catalogSlug=catalog.slug;const ep=await saltFindEpisode(catalog,target,target.requestedSeason);if(!ep)return [];Object.assign(target,ep);const r=await saltFetch(ep.url,{headers:saltHeaders(catalog.url)});if(!r.ok)return [];const actual=r.url||ep.url;if(new URL(actual).pathname.replace(/\/$/,'')!==new URL(ep.url).pathname.replace(/\/$/,''))return [];const html=await r.text();if(target.tv&&!saltPageLinks(html,actual,'series|anime').some(v=>saltNorm(v.slug)===saltNorm(catalog.slug)))return [];const embeds=saltEmbeds(html,actual),seen={},settled=await Promise.all(embeds.map(v=>saltResolve(v,target,actual,0,{}).catch(()=>[]))),out=[];for(const src of settled.flat()){if(out.some(v=>v.url===src.url&&v.language===src.language))continue;const audio=/multi-audio/i.test(src.label)?'Multi-Audio':src.language==='ja'?'SUB':src.language==='en'?'DUB':src.language==='und'?'Audio unspecified':src.language.toUpperCase();out.push({name:SALT_CONFIG.name+' | '+src.label+' ['+audio+']',title:target.titles[0]+(target.tv?' · S'+target.requestedSeason+' E'+target.requestedEpisode:''),url:src.url,type:src.type,quality:src.quality,language:src.language,provider:SALT_CONFIG.name,headers:src.headers,subtitles:src.subtitles});}return out;
   }catch(error){console.error('['+SALT_CONFIG.name+'] '+(error&&error.message||error));return [];}
 }
 module.exports={getStreams};globalThis.getStreams=getStreams;

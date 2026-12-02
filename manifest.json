@@ -1,13 +1,13 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.8.19",
+  "version": "1.8.20",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
       "id": "hianime-site",
       "name": "HiAnime",
       "description": "Genuine hianime.at catalog, exact episode/server API and ZokoAnime SUB/DUB HLS. MegaPlay metadata supported but inaccessible CDN streams excluded.",
-      "version": "1.8.5",
+      "version": "1.8.6",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -80,13 +80,13 @@
       "id": "miruro",
       "name": "Miruro",
       "description": "Miruro anime source adapter",
-      "version": "1.8.5",
+      "version": "1.8.6",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
       ],
       "filename": "providers/miruro.js",
-      "enabled": true,
+      "enabled": false,
       "hasSettings": false,
       "formats": [
         "m3u8",
@@ -128,7 +128,7 @@
       "id": "animeheaven",
       "name": "AnimeHeaven",
       "description": "AnimeHeaven anime source adapter",
-      "version": "1.8.3",
+      "version": "1.8.4",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -152,7 +152,7 @@
       "id": "saltanime",
       "name": "SaltAnime",
       "description": "Season-aware SaltAnime catalog with exact episode routes and MyStream multi-audio track labels; Hindi is available when exposed by the selected stream.",
-      "version": "1.8.10",
+      "version": "1.8.11",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime",

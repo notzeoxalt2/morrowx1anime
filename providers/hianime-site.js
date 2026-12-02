@@ -69,6 +69,19 @@ function hiExpectedMal(context, season) {
   const seriesMal = Number(context.animeMalId) || Number((String(context.originalId || '').match(/^mal:(\d+)$/) || [])[1]);
   return Number.isInteger(seriesMal) && seriesMal > 0 ? seriesMal : null;
 }
+async function hiEpisode(siteId, number) {
+  const episodes = await hiJson(HI_ROOT + '/api/theme/episode/list/' + siteId);
+  const matching = (episodes.html || '').match(/<a\b[^>]*>/g)?.filter(a => Number(hiAttr(a, 'data-number')) === number && hiAttr(a, 'data-id')) || [];
+  if (matching.length !== 1) return null;
+  const epId = hiAttr(matching[0], 'data-id'), watch = hiAttr(matching[0], 'href');
+  const servers = await hiJson(HI_ROOT + '/api/theme/episode/servers?episodeId=' + encodeURIComponent(epId));
+  return { watch, options: (servers.html || '').match(/<div\b[^>]*data-server-name[^>]*>/g) || [] };
+}
+// MAL id named by the episode's ZokoAnime embed (null when only MegaPlay is listed).
+function hiMalOf(options) {
+  for (const tag of options) { const m = hiBase64(hiAttr(tag, 'data-hash')).match(/^https:\/\/zokoanime\.video\/stream\/mal\/(\d+)\//); if (m) return Number(m[1]); }
+  return null;
+}
 async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
   try {
     const context = globalThis.MORROW_MEDIA_CONTEXT || {};
@@ -81,26 +94,48 @@ async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
     if (!aliases.length) return [];
     const number = mediaType === 'movie' ? 1 : Number(context.animeEpisode || episode);
     if (!Number.isInteger(number) || number < 1) return [];
-    const hits = new Map();
-    for (const title of [...new Set(aliases)].slice(0, 3)) {
-      const html = await hiText(HI_ROOT + '/search?keyword=' + encodeURIComponent(title));
+    const hits = new Map(), candidates = new Map();
+    // Search the installment title and (in AniList-entry mode) the series title together.
+    let seriesAliases = [];
+    try { seriesAliases = JSON.parse(context.animeTitleAliases || '[]').filter(a => typeof a === 'string' && /^[\x20-\x7e‘’]+$/.test(a)); } catch (_) {}
+    const queries = [...new Set(aliases.concat(context.anilistId ? seriesAliases.slice(0, 2) : []))].slice(0, 3);
+    const pages = await Promise.all(queries.map(q => hiText(HI_ROOT + '/search?keyword=' + encodeURIComponent(q)).catch(() => '')));
+    for (const html of pages) {
       for (const block of html.split(/<div\b[^>]*class="flw-item\b/).slice(1)) {
         const anchor = block.match(/<a\b[^>]*class="dynamic-name"[^>]*>/); if (!anchor) continue;
         // Some catalog names carry a format suffix ("Jujutsu Kaisen (TV)"); compare without it.
         const href = hiAttr(anchor[0], 'href'), names = [hiAttr(anchor[0], 'title'), hiAttr(anchor[0], 'data-jname')].map(n => String(n || '').replace(/\s*\((?:TV|Movie|ONA|OVA)\)\s*$/i, ''));
         const siteId = (href.match(/-(\d+)\/?$/) || [])[1];
         const format = (block.match(/class="fdi-item">\s*(Movie|TV|ONA|OVA|Special)\s*</i) || [])[1];
-        if (siteId && names.some(n => aliases.some(a => hiNorm(n) === hiNorm(a))) && format && ((mediaType === 'movie') === (format.toLowerCase() === 'movie'))) hits.set(siteId, { href, title: names[0] || title });
+        if (!siteId || !format || ((mediaType === 'movie') !== (format.toLowerCase() === 'movie'))) continue;
+        const row = { href, title: names[0] || aliases[0], names };
+        if (names.some(n => aliases.some(a => hiNorm(n) === hiNorm(a)))) hits.set(siteId, row);
+        else candidates.set(siteId, row);
       }
     }
-    if (hits.size !== 1) return [];
-    const [siteId, show] = [...hits][0];
-    const episodes = await hiJson(HI_ROOT + '/api/theme/episode/list/' + siteId);
-    const matching = (episodes.html || '').match(/<a\b[^>]*>/g)?.filter(a => Number(hiAttr(a, 'data-number')) === number && hiAttr(a, 'data-id')) || [];
-    if (matching.length !== 1) return [];
-    const epId = hiAttr(matching[0], 'data-id'), watch = hiAttr(matching[0], 'href');
-    const servers = await hiJson(HI_ROOT + '/api/theme/episode/servers?episodeId=' + encodeURIComponent(epId));
-    const options = (servers.html || '').match(/<div\b[^>]*data-server-name[^>]*>/g) || [];
+    const expectedMal = hiExpectedMal(context, season);
+    let picked = null;
+    if (hits.size === 1) {
+      const [siteId, show] = [...hits][0];
+      const ep = await hiEpisode(siteId, number);
+      const mal = ep && hiMalOf(ep.options);
+      if (ep && (!expectedMal || mal === null || mal === expectedMal)) picked = { show, ...ep };
+    }
+    if (!picked && expectedMal) {
+      // HiAnime names later installments its own way ("Demon Slayer: Entertainment District Arc",
+      // "Solo Leveling Season 2: Arise from the Shadow"). Rank the catalog rows by word overlap
+      // with the installment title and accept only the one whose ZokoAnime embed carries the
+      // installment's MAL id.
+      const want = new Set(hiNorm(aliases[0]).split(' '));
+      const score = c => Math.max(...c.names.map(n => { const w = hiNorm(n).split(' '); return w.filter(x => want.has(x)).length / new Set([...w, ...want]).size; }));
+      const ranked = [...candidates.entries(), ...hits.entries()].sort((a, b) => score(b[1]) - score(a[1])).slice(0, 4);
+      const verified = (await Promise.all(ranked.map(async ([siteId, show]) => {
+        try { const ep = await hiEpisode(siteId, number); return ep && hiMalOf(ep.options) === expectedMal ? { show, ...ep } : null; } catch (_) { return null; }
+      }))).filter(Boolean);
+      if (verified.length === 1) picked = verified[0];
+    }
+    if (!picked) return [];
+    const { show, watch, options } = picked;
     const output = await Promise.all(options.map(async tag => {
       try {
         const audio = hiAttr(tag, 'data-type'), server = hiAttr(tag, 'data-server-name');
@@ -110,7 +145,6 @@ async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
         const mega = /^https:\/\/megaplay\.buzz\/stream\/s-2\/\d+\/(sub|dub)(?:\?|$)/.test(embed);
         if (!mega && (!identity || Number(identity[2]) !== number || identity[3] !== audio)) return null;
         if (mega && !embed.includes('/' + audio + '?') && !embed.endsWith('/' + audio)) return null;
-        const expectedMal = hiExpectedMal(context, season);
         if (identity && expectedMal && expectedMal !== Number(identity[1])) return null;
         const html = await hiText(embed, watch);
         let data;
@@ -127,7 +161,9 @@ async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
         return { provider: 'HiAnime', name: 'HiAnime | ' + server + ' [' + audio.toUpperCase() + ']', title: show.title + ' • Episode ' + number, url: data.src, type: 'm3u8', quality: 'Auto', language: audio === 'dub' ? 'en' : 'ja', headers, subtitles: (data.subtitles || []).filter(s => s.src || s.url).map(s => ({ url: s.src || s.url, language: s.language || s.lang || 'und', name: s.label || s.language || 'Subtitle', headers })) };
       } catch (_) { return null; }
     }));
-    return output.filter(Boolean);
+    // ZokoAnime and ZokoStream usually resolve to the same manifest; keep one row per URL.
+    const seenUrls = new Set();
+    return output.filter(s => s && !seenUrls.has(s.url) && seenUrls.add(s.url));
   } catch (_) { return []; }
 }
 globalThis.getStreams = getStreams;
