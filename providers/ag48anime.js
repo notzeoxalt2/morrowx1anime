@@ -376,7 +376,7 @@ module.exports = { getStreams };
 // --- Morrow: stream check (shared snippet, keep identical across providers) ---
 // Runs once on the finished list, after the provider's own work:
 // - opens each stream the way the player will, with its own headers (one request at a time per stream,
-//   at most 8 streams at once, one ~1.8 s budget for the whole list, no retries or hedged requests):
+//   at most 8 streams at once, one ~0.8 s budget for the whole list, no retries or hedged requests):
 //   files -> HEAD, then the first 1 KB by Range when the server takes ranges; HLS -> playlist -> best variant -> the first 1 KB of one segment;
 // - behaviorHints.morrowCheck = "ok" (media bytes read), "responds" (URL answered, media not confirmed in time)
 //   or "unknown" (not reached in time); behaviorHints.seekable = false only when known (a live/event playlist,
@@ -387,7 +387,7 @@ module.exports = { getStreams };
 // - Hindi audio: name starts with "(Hindi)" ("(Hindi) Multi-Audio" when the stream carries several audio
 //   tracks including Hindi) and language is "hi".
 (function () {
-  var BUDGET = 1800, PARALLEL = 8;
+  var BUDGET = 800, PARALLEL = 8;
   var HINDI_RE = /\bhindi\b|\bhin\b|\[\s*hi\s*\]|\(\s*hi\s*\)|🇮🇳|हिन्दी|हिंदी/i;
   var MULTI_RE = /multi[\s-]*audio|\[\s*multi\s*\]|dual[\s-]*audio/i;
   // Only badges: status emoji, "[Working]"/"(Unverified)", or a "| Working" / "· Unverified" segment
