@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -29,8 +29,8 @@
     {
       "id": "animesalt",
       "name": "AnimeSalt",
-      "description": "Season-aware AnimeSalt catalog with exact episode routes and MyStream multi-audio track labels. Hindi Abyss is offered as a browser handoff, not direct in-app playback.",
-      "version": "1.8.10",
+      "description": "Season-aware AnimeSalt catalog with exact episode routes and MyStream multi-audio track labels. Abyss (Hindi default plus other dubs) resolves to direct MP4 renditions, with the browser player kept only as a fallback.",
+      "version": "1.8.11",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime",
@@ -151,8 +151,8 @@
     {
       "id": "saltanime",
       "name": "SaltAnime",
-      "description": "Season-aware SaltAnime catalog with exact episode routes and MyStream multi-audio track labels; Hindi is available when exposed by the selected stream.",
-      "version": "1.8.11",
+      "description": "Season-aware SaltAnime catalog with exact episode routes and MyStream multi-audio track labels; Hindi is available when exposed by the selected stream. Abyss embeds resolve to direct MP4 when present.",
+      "version": "1.8.12",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime",

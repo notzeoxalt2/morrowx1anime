@@ -210,6 +210,95 @@ function saltVerifiedAbyssIdentity(html,target) {
   if(target.sourceSeason>1&&!ep[1]&&!ep[4])return target.sourceEpisode!==target.relativeEpisode&&Number(ep[3])===target.sourceEpisode;
   return true;
 }
+// --- Abyss / Hydrax (player.abyssplayer.com) direct MP4 ---
+// The player page embeds `const datas = "<base64 JSON>"`; its `media` field is
+// AES-256-CTR encrypted (key = ASCII md5hex(user_id:slug:md5_id), counter =
+// first 16 key bytes). The decrypted sources list each rendition's size, res_id
+// and storage host. Abyss's own native (Safari/no-service-worker) mode plays
+// https://<host>/sora/<size>/<token> directly, where token is
+// btoa(btoa(AES-CTR('/mp4/<md5_id>/<res_id>/<size>?v=<slug>'))) keyed by md5 of
+// the size *number*. The player's md5 library hashes numbers as raw digit values
+// (1,3,0,...) rather than ASCII, which is why naive tokens 404. That URL serves a
+// plain, byte-range capable video/mp4 that needs the player Referer and must
+// not carry an Origin header (the redirect edge 404s on it).
+const ABYSS_REFERER='https://player.abyssplayer.com/';
+const ABYSS_HOST_RE=/(?:^|\.)(?:abyssplayer\.com|abyss\.to)$/i;
+function abyssCrypto() { try { return require('crypto-js'); } catch(_) { return globalThis.CryptoJS||null; } }
+function abyssWordArray(C,bytes) { const words=[];for(let i=0;i<bytes.length;i++)words[i>>>2]|=bytes[i]<<(24-(i%4)*8);return C.lib.WordArray.create(words,bytes.length); }
+function abyssWordBytes(wa) { const out=new Uint8Array(wa.sigBytes);for(let i=0;i<wa.sigBytes;i++)out[i]=(wa.words[i>>>2]>>>(24-(i%4)*8))&255;return out; }
+function abyssMd5(C,value) {
+  // Mirrors the player's md5 package: strings hash as UTF-8, numbers as digit values.
+  if(typeof value==='number')return C.MD5(abyssWordArray(C,String(value).split('').map(Number))).toString();
+  return C.MD5(String(value)).toString();
+}
+function abyssCtr(C,keySource,bytes) {
+  const keyHex=abyssMd5(C,keySource),keyBytes=Array.from(keyHex,ch=>ch.charCodeAt(0));
+  const counter=keyBytes.slice(0,16),blocks=Math.ceil(bytes.length/16),stream=[];
+  for(let b=0;b<blocks;b++){stream.push(...counter);for(let i=15;i>=0;i--){counter[i]=(counter[i]+1)&255;if(counter[i])break;}}
+  const key=abyssWordArray(C,keyBytes);
+  const keystream=abyssWordBytes(C.AES.encrypt(abyssWordArray(C,stream),key,{mode:C.mode.ECB,padding:C.pad.NoPadding}).ciphertext);
+  const out=new Uint8Array(bytes.length);for(let i=0;i<bytes.length;i++)out[i]=bytes[i]^keystream[i];return out;
+}
+function abyssLatin1(bytes) { let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode.apply(null,Array.from(bytes.subarray(i,i+8192)));return s; }
+function abyssUtf8(bytes) { if(typeof TextDecoder!=='undefined')return new TextDecoder().decode(bytes);return decodeURIComponent(escape(abyssLatin1(bytes))); }
+function abyssBtoa(s) { return btoa(s).replace(/=+$/,''); }
+function abyssPlayerData(html) {
+  const C=abyssCrypto();if(!C)return null;
+  const match=String(html).match(/(?:const|let|var)\s+datas\s*=\s*["']([A-Za-z0-9+/=_-]+)["']/);if(!match)return null;
+  const data=JSON.parse(saltBase64(match[1]));
+  if(typeof data.media==='string'){
+    const raw=Uint8Array.from(data.media,ch=>ch.charCodeAt(0)&255);
+    data.media=JSON.parse(abyssUtf8(abyssCtr(C,data.user_id+':'+data.slug+':'+data.md5_id,raw)));
+  }
+  return data;
+}
+function abyssSoraUrl(C,data,source,host) {
+  const path='/mp4/'+data.md5_id+'/'+source.res_id+'/'+source.size+'?v='+data.slug;
+  return 'https://'+host+'/sora/'+source.size+'/'+abyssBtoa(abyssBtoa(abyssLatin1(abyssCtr(C,source.size,Array.from(new TextEncoder().encode(path))))));
+}
+async function abyssDirectStreams(html,target,embed) {
+  try {
+    if(!saltVerifiedAbyssIdentity(html,target))return [];
+    const C=abyssCrypto(),data=abyssPlayerData(html),mp4=data&&data.media&&data.media.mp4;
+    if(!C||!mp4||!Array.isArray(mp4.sources)||!Array.isArray(mp4.domains)||!data.md5_id||!data.slug)return [];
+    const usable=mp4.sources.filter(s=>s&&Number(s.size)>0&&s.res_id!=null&&s.label);
+    // Some uploads list an AV1 encode twice (once mislabelled h264, same size), so
+    // treat any size that also appears as AV1 as AV1 and prefer real H.264 files.
+    const av1Sizes=usable.filter(s=>String(s.codec).toLowerCase()==='av1').map(s=>Number(s.size));
+    const h264=usable.filter(s=>String(s.codec||'h264').toLowerCase()==='h264'&&!av1Sizes.includes(Number(s.size))),pool=h264.length?h264:usable;
+    const byLabel={};
+    for(const s of pool){const prev=byLabel[s.label];if(!prev||(!!s.status>!!prev.status)||(!!s.status===!!prev.status&&Number(s.size)>Number(prev.size)))byLabel[s.label]=s;}
+    const height=label=>parseInt(String(label).replace(/\D/g,''),10)||0;
+    let picks=Object.values(byLabel).sort((a,b)=>height(b.label)-height(a.label));
+    // Every Abyss link is a single-audio file; keep all renditions for the Hindi
+    // default and only the best one for the other dubs.
+    picks=embed.language==='hi'?picks.filter(s=>height(s.label)>=480).slice(0,3):picks.slice(0,1);
+    const headers={Referer:ABYSS_REFERER,'User-Agent':SALT_UA};
+    const results=await Promise.all(picks.map(async source=>{
+      const host=mp4.domains.find(d=>String(d).includes(source.sub))||mp4.domains[Number(source.size)%mp4.domains.length];if(!host)return null;
+      const url=abyssSoraUrl(C,data,{size:Number(source.size),res_id:source.res_id},host);
+      // Busy hosts 302 to a rotating trycloudflare.com edge that also checks the
+      // Referer (and 404s when an Origin header is present), so follow it by hand.
+      // Those edges are occasionally slow; one retry picks a fresh edge.
+      const rangeHeaders=Object.assign({},headers,{Range:'bytes=0-15'});
+      let playable=false;
+      for(let attempt=0;attempt<2&&!playable;attempt++){
+        try {
+          let probe=await saltFetch(url,{headers:rangeHeaders,redirect:'manual',timeoutMs:8000});
+          for(let hop=0;hop<3&&probe.status>=300&&probe.status<400;hop++){
+            const next=probe.headers.get('location');if(!next)break;
+            probe=await saltFetch(new URL(next,url).href,{headers:rangeHeaders,redirect:'manual',timeoutMs:8000});
+          }
+          playable=(probe.status===206||probe.status===200)&&/^video\//i.test(probe.headers.get('content-type')||'');
+        }catch(_){}
+      }
+      if(!playable)return null;
+      const language=SALT_LANGUAGE_LABEL[embed.language]||'Audio';
+      return {url,type:'mp4',quality:source.label,language:embed.language,label:'Abyss · '+language+' · '+source.label,headers,subtitles:[],abyssDirect:true};
+    }));
+    return results.filter(Boolean);
+  }catch(_){return [];}
+}
 function saltEmbeds(html,page) {
   const out=[];
   const audioFor=url=>{const path=new URL(url).pathname.toLowerCase();return /\/(?:dub)(?:\/|$)/.test(path)?'en':/\/(?:sub)(?:\/|$)/.test(path)?'ja':'und';};
@@ -242,12 +331,13 @@ async function saltResolve(embed,target,page,depth,seen) {
       return [{url:embed.url,type:'external',quality:'Site player',language:embed.language,label:embed.label,headers:{},subtitles:[]}];
     }catch(_){return [];}
   }
-  // Abyss is eligible only if its page exposes ordinary, independently reachable
-  // HLS/MP4 media below. Do not treat its player page or custom byte transport as media.
+  // Abyss player pages resolve to their native-mode /sora/ MP4 (abyssDirectStreams);
+  // the browser wrapper above is kept only as a fallback when that fails.
   const headers=saltHeaders(page);
   if(/\.(?:m3u8|mpd|mp4)(?:[?#]|$)/i.test(embed.url)){const direct=await saltMedia(embed.url,headers);return direct?[Object.assign(direct,{language:embed.language,label:embed.label,headers,subtitles:[]})]:[];}
   try {
     const r=await saltFetch(embed.url,{headers});if(!r.ok)return [];const actual=r.url||embed.url,html=await r.text();if(!saltHostIdentity(html,target))return [];
+    if(ABYSS_HOST_RE.test(new URL(actual).hostname))return abyssDirectStreams(html,target,embed);
     if(/filesforever\.link$/.test(host)){
       const sid=html.match(/const sid\s*=\s*["']([^"']+)/);if(!sid)return [];
       const endpoint=new URL('/embedhelper2.php',actual).toString();
@@ -312,7 +402,7 @@ async function saltMegaSource(actual,html,embed) {
   }catch(_){return [];}
 }
 async function getStreams(id,mediaType='tv',season=1,episode=1) {
-  try {const target=await saltMetadata(id,mediaType,episode);if(!target)return [];target.requestedSeason=Math.max(1,parseInt(season,10)||1);target.requestedEpisode=Math.max(1,parseInt(episode,10)||1);const catalog=await saltCatalog(target);if(!catalog)return [];target.catalogSlug=catalog.slug;const ep=await saltFindEpisode(catalog,target,target.requestedSeason);if(!ep)return [];Object.assign(target,ep);const r=await saltFetch(ep.url,{headers:saltHeaders(catalog.url)});if(!r.ok)return [];const actual=r.url||ep.url;if(new URL(actual).pathname.replace(/\/$/,'')!==new URL(ep.url).pathname.replace(/\/$/,''))return [];const html=await r.text();if(target.tv&&!saltPageLinks(html,actual,'series|anime').some(v=>saltNorm(v.slug)===saltNorm(catalog.slug)))return [];const embeds=saltEmbeds(html,actual),settled=await Promise.all(embeds.map(v=>saltResolve(v,target,actual,0,{}).catch(()=>[]))),out=[];for(const src of settled.flat()){if(out.some(v=>v.url===src.url&&v.language===src.language))continue;const audio=/multi-audio/i.test(src.label)?'Multi-Audio':src.language==='ja'?'SUB':src.language==='en'?'DUB':src.language==='und'?'Audio unspecified':src.language.toUpperCase();out.push({name:SALT_CONFIG.name+' | '+src.label+' ['+audio+']',title:target.titles[0]+(target.tv?' · S'+target.requestedSeason+' E'+target.requestedEpisode:''),url:src.url,type:src.type,quality:src.quality,language:src.language,provider:SALT_CONFIG.name,headers:src.headers,subtitles:src.subtitles});}return out;
+  try {const target=await saltMetadata(id,mediaType,episode);if(!target)return [];target.requestedSeason=Math.max(1,parseInt(season,10)||1);target.requestedEpisode=Math.max(1,parseInt(episode,10)||1);const catalog=await saltCatalog(target);if(!catalog)return [];target.catalogSlug=catalog.slug;const ep=await saltFindEpisode(catalog,target,target.requestedSeason);if(!ep)return [];Object.assign(target,ep);const r=await saltFetch(ep.url,{headers:saltHeaders(catalog.url)});if(!r.ok)return [];const actual=r.url||ep.url;if(new URL(actual).pathname.replace(/\/$/,'')!==new URL(ep.url).pathname.replace(/\/$/,''))return [];const html=await r.text();if(target.tv&&!saltPageLinks(html,actual,'series|anime').some(v=>saltNorm(v.slug)===saltNorm(catalog.slug)))return [];const embeds=saltEmbeds(html,actual),settled=await Promise.all(embeds.map(v=>saltResolve(v,target,actual,0,{}).catch(()=>[]))),out=[];const resolved=settled.flat(),abyssDirect=resolved.some(v=>v.abyssDirect);for(const src of resolved){if(abyssDirect&&src.type==='external')continue;if(out.some(v=>v.url===src.url&&v.language===src.language))continue;const audio=/multi-audio/i.test(src.label)?'Multi-Audio':src.language==='ja'?'SUB':src.language==='en'?'DUB':src.language==='und'?'Audio unspecified':src.language.toUpperCase();out.push({name:SALT_CONFIG.name+' | '+src.label+' ['+audio+']',title:target.titles[0]+(target.tv?' · S'+target.requestedSeason+' E'+target.requestedEpisode:''),url:src.url,type:src.type,quality:src.quality,language:src.language,provider:SALT_CONFIG.name,headers:src.headers,subtitles:src.subtitles});}return out;
   }catch(error){console.error('['+SALT_CONFIG.name+'] '+(error&&error.message||error));return [];}
 }
 module.exports={getStreams};globalThis.getStreams=getStreams;
