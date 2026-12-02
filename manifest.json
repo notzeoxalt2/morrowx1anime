@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -448,6 +448,72 @@
         "en"
       ],
       "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "ag48anime",
+      "name": "AG48 Anime",
+      "description": "Hindi / multi-audio anime & cartoons from AG48 (TMDB-keyed posts): Google Drive direct MKV + vidmoly HLS with subtitles; English-dub posts labelled separately.",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime",
+        "movie",
+        "tv"
+      ],
+      "animeEpisodeNumbering": "season-local",
+      "filename": "providers/ag48anime.js",
+      "enabled": true,
+      "formats": [
+        "mkv",
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "hi",
+        "en"
+      ]
+    },
+    {
+      "id": "subdubanime",
+      "name": "SubDub Anime",
+      "description": "Official and fan Hindi dubs via the TMDB-keyed Blakite API (subdubanime.site); Rumble CDN MP4/HLS, renditions link-checked.",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime",
+        "movie",
+        "tv"
+      ],
+      "animeEpisodeNumbering": "season-local",
+      "filename": "providers/subdubanime.js",
+      "enabled": true,
+      "formats": [
+        "mp4",
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "hi"
+      ]
+    },
+    {
+      "id": "rareanimes",
+      "name": "RareAnimes",
+      "description": "Rare Toons India Hindi dubs: Google-video MKV verified against TMDB season/episode, with HubCloud (10Gbps/FSL/pixeldrain) fallback.",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime",
+        "movie",
+        "tv"
+      ],
+      "animeEpisodeNumbering": "season-local",
+      "filename": "providers/rareanimes.js",
+      "enabled": true,
+      "formats": [
+        "mkv"
+      ],
+      "contentLanguage": [
+        "hi"
+      ]
     }
   ]
 }
