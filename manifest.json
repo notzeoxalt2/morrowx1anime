@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -689,6 +689,26 @@
       "contentLanguage": [
         "ja",
         "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animeworld",
+      "name": "AnimeWorld",
+      "description": "AnimeWorld (animeworld.ac) Italian: SUB ITA and ITA dub direct MP4, AniList-pinned",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/animeworld.js",
+      "enabled": true,
+      "formats": [
+        "mp4"
+      ],
+      "contentLanguage": [
+        "it",
+        "ja"
       ],
       "animeEpisodeNumbering": "anilist-entry"
     }
