@@ -665,7 +665,16 @@ async function saltMyStream(html,actual,page,target,embed) {
     if (range) h.Range = range;
     var timer;
     var cap = new Promise(function (r) { timer = setTimeout(function () { r({ status: 0 }); }, ms); });
-    var req = Promise.resolve().then(function () { return fetch(url, { headers: h, timeoutMs: ms }); }).then(function (r) {
+    // Redirects are followed by hand with the same headers (like the player): some file hosts hop to an
+    // edge that checks the Referer, which an automatic redirect may drop.
+    function open(u, hops) {
+      return Promise.resolve().then(function () { return fetch(u, { headers: h, timeoutMs: Math.max(150, deadline - Date.now()), redirect: "manual" }); }).then(function (r) {
+        var loc = r && r.status >= 300 && r.status < 400 && r.headers && r.headers.get && r.headers.get("location");
+        if (loc && hops < 4) { try { return open(new URL(loc, u).href, hops + 1); } catch (_) {} }
+        return r;
+      });
+    }
+    var req = open(url, 0).then(function (r) {
       if (!r || !r.status) return { status: 0 };
       var hd = function (n) { return (r.headers && r.headers.get && r.headers.get(n)) || ""; };
       return r.text().then(function (body) {
