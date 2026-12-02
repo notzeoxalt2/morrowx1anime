@@ -319,3 +319,41 @@ function providerForSite(name, url) {
 module.exports = providerForSite("Kurage", "https://kurage.stream/");
 globalThis.getStreams = getStreams;
 
+
+// --- Morrow: Hindi audio label (shared snippet, keep identical across providers) ---
+// Puts "(Hindi)" at the front of every stream whose name/title/language says it carries
+// Hindi audio, so viewers can spot Hindi links without trying each one.
+(function () {
+  var HINDI_RE = /\bhindi\b|\bhin\b|\[\s*hi\s*\]|\(\s*hi\s*\)|🇮🇳|हिन्दी|हिंदी/i;
+  function isHindi(stream) {
+    if (!stream || typeof stream !== "object") return false;
+    var lang = String(stream.language || "").toLowerCase();
+    if (lang === "hi" || lang === "hin" || lang.indexOf("hindi") !== -1) return true;
+    return HINDI_RE.test(String(stream.name || "") + " " + String(stream.title || "") + " " + String(stream.description || ""));
+  }
+  function tag(list) {
+    if (!Array.isArray(list)) return list;
+    list.forEach(function (stream) {
+      if (!isHindi(stream)) return;
+      var name = String(stream.name || "");
+      if (/^[​‌‍﻿]*\(Hindi\)/.test(name)) return;
+      // Keep any leading zero-width sort tag in front.
+      stream.name = name.replace(/^([​‌‍﻿]*)/, "$1(Hindi) ");
+      if (!stream.language) stream.language = "hi";
+    });
+    return list;
+  }
+  function wrap(fn) {
+    if (typeof fn !== "function" || fn.__morrowHindi) return fn;
+    var wrapped = function () {
+      return Promise.resolve(fn.apply(this, arguments)).then(tag);
+    };
+    wrapped.__morrowHindi = true;
+    return wrapped;
+  }
+  if (typeof module !== "undefined" && module.exports && typeof module.exports.getStreams === "function") {
+    module.exports.getStreams = wrap(module.exports.getStreams);
+  }
+  var g = typeof globalThis !== "undefined" ? globalThis : typeof global !== "undefined" ? global : null;
+  if (g && typeof g.getStreams === "function") g.getStreams = wrap(g.getStreams);
+})();
