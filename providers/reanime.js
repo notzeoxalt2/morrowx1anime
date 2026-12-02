@@ -137,20 +137,28 @@ async function getStreams(id,mediaType='tv',season=1,episode=1){
         const compactHostTitle=hostTitle.replace(/\s/g,'');
         // Some uploads are named only by episode ("S01E01-Ryomen_Sukuna_[hash].mkv"); the ReAnime
         // catalog row already pins the show, so accept a bare leading SxxEyy tag as well.
-        const matchedAlias = titleAliases.find(alias => compactHostTitle.startsWith(alias.replace(/\s/g,'')))
-          || (/^s\s*\d{1,2}\s*e\s*\d+\b/.test(hostTitle) ? '' : null);
+        let matchedAlias = titleAliases.find(alias => compactHostTitle.startsWith(alias.replace(/\s/g,'')));
+        // When the catalog row was pinned by its exact AniList id, the host file only has to carry an
+        // explicit SxxEyy tag (arc releases: "Demon_Slayer:_Entertainment_District_Arc_-_S03E02").
+        const pinnedById = !!context.anilistId && Number(show.anilist_id) === Number(context.anilistId);
+        if (matchedAlias == null && (/^s\s*\d{1,2}\s*e\s*\d+\b/.test(hostTitle) || (pinnedById && /\bs\s*\d{1,2}\s*e\s*\d+\b/.test(hostTitle)))) matchedAlias = '';
         if (matchedAlias == null) return null;
         const aliasLength = matchedAlias.replace(/\s/g,'').length;
         let consumed=0, hostIndex=0;
         while(hostIndex<hostTitle.length&&consumed<aliasLength){if(/[a-z0-9]/.test(hostTitle[hostIndex]))consumed++;hostIndex++;}
-        const hostRemainder = hostTitle.slice(hostIndex).trimStart();
+        // Release names often carry the airing year right after the title: "Jujutsu Kaisen (2023) - 03".
+        const hostRemainder = hostTitle.slice(hostIndex).trimStart().replace(/^(?:19|20)\d{2}\s+(?=\S)/,'');
         const seasonEpisode = hostRemainder.match(/\bs\s*0*(\d{1,2})\s*e\s*0*(\d+)\b/);
         const episodeOnly = hostRemainder.match(/(?:^|\s)(?:episode\s*|ep\s*|e\s*)0*(\d+)(?:\s|$)/);
         // Fansub style "Naruto - 005 (v4) [480p ...].mkv": the number directly after the title.
         const leadingNumber = hostRemainder.match(/^0*(\d{1,4})(?:\s|$)/);
         const hostEpisode = seasonEpisode ? Number(seasonEpisode[2]) : Number((episodeOnly&&episodeOnly[1])||(leadingNumber&&leadingNumber[1]));
         const requestedSeason = Math.max(1,Number(season)||1);
-        if (mediaType !== 'movie' && (!hostEpisode || hostEpisode !== number || (seasonEpisode && Number(seasonEpisode[1]) !== requestedSeason))) return null;
+        // With AniList-entry numbering the catalog row already pins the season (cour), and releases
+        // of a later entry are often tagged S01; accept S01 or the requested season there.
+        const entryNumbering = context.animeEpisodeNumbering === 'anilist-entry';
+        const seasonOk = !seasonEpisode || Number(seasonEpisode[1]) === requestedSeason || (entryNumbering && Number(seasonEpisode[1]) === 1);
+        if (mediaType !== 'movie' && (!hostEpisode || hostEpisode !== number || !seasonOk)) return null;
         const multi=source.audioType==='dual'||/#EXT-X-MEDIA:.*TYPE=AUDIO/.test(source.playlist);
         // One published dual-audio manifest represents both site SUB and DUB options.
         // Keep its native tracks instead of calling the Japanese default an English dub.

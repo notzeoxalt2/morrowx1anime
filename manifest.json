@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.8.18",
+  "version": "1.8.19",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -104,7 +104,7 @@
       "id": "reanime",
       "name": "ReAnime",
       "description": "ReAnime anime source adapter",
-      "version": "1.8.9",
+      "version": "1.8.10",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
