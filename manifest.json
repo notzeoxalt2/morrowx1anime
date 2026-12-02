@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -709,6 +709,27 @@
       "contentLanguage": [
         "it",
         "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "yumezone",
+      "name": "YumeZone",
+      "description": "YumeZone (yumezone.live) by AniList id: signed /watch/sources API via its HLS proxy; Riko 1080p soft subs, Rin, Nexus (anime.nexus encodes), Rudra multi-audio incl. Hindi/Tamil/Telugu, sub + dub",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/yumezone.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en",
+        "hi"
       ],
       "animeEpisodeNumbering": "anilist-entry"
     }
