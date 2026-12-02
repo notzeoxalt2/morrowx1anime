@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.11.1",
+  "version": "1.11.2",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -74,30 +74,6 @@
         "hi"
       ],
       "logo": "https://static.everythingmoe.com/icons/anicore.png",
-      "animeEpisodeNumbering": "anilist-entry"
-    },
-    {
-      "id": "miruro",
-      "name": "Miruro",
-      "description": "Miruro anime source adapter",
-      "version": "1.8.6",
-      "author": "Morrow Team",
-      "supportedTypes": [
-        "anime"
-      ],
-      "filename": "providers/miruro.js",
-      "enabled": false,
-      "hasSettings": false,
-      "formats": [
-        "m3u8",
-        "mp4"
-      ],
-      "contentLanguage": [
-        "ja",
-        "en",
-        "hi"
-      ],
-      "logo": "https://static.everythingmoe.com/icons/miruro.png",
       "animeEpisodeNumbering": "anilist-entry"
     },
     {
