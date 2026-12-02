@@ -1,324 +1,500 @@
 /**
- * Standalone Bundled Scraper: AnimeDekho
- * Source Site: https://animedekho.app/
- * API: anidap.lol / chad.anidap.lol
+ * AnimeDekho (https://animedekho.tv) — Hindi-dub anime, series and movies.
+ * Morrow provider, 2026-12.
+ *
+ * Flow (the site's own WordPress REST API, /wp-json/dgt/v1/):
+ *   suggest?q=<title>                      → catalog entries (series/movie); pinned by the
+ *                                            TMDB link on the entry page, else exact title+year
+ *   episodes?series=<id>&season=<n>        → TMDB-numbered episodes
+ *   POST watch {post_id, episode_id}       → server list (episode_id 0 for movies)
+ *
+ * When the site switches on its ad-shortener gate, /watch answers {"gated":true}; the provider
+ * then returns nothing. It never touches the gate, dgt_verify, /skip/, shorteners or tv-mode.
+ *
+ * Servers resolved to direct media:
+ *   HydraX / NeoCDN      → Abyss player → native /sora/ MP4 (AES-CTR decode, same as animesalt.js)
+ *   Vidstream            → MyStream (ravok/as-cdn) multi-audio HLS, Hindi default
+ *   Vidstream-2          → /play/get2.php file list (workers.dev MKV)
+ *   Vidstream-3          → blakiteapi → rumble.cloud MP4
+ *   SRuby / HubCopy      → StreamRuby multi-audio HLS (HubCopy also mirrors Vidmoly)
+ *   Vidmoly              → Vidmoly HLS
+ *   VidSrc (GDFlix)      → R2 / MGT / pixeldrain direct files
+ *   OPlayer (HubCloud)   → FSL / 10Gbps (googleusercontent) / pixeldrain direct files
+ * Every final URL is checked with a ranged request (or playlist fetch); dead links are dropped.
  */
-if (typeof setTimeout === 'undefined') {
-    globalThis.setTimeout = function(fn) { try { fn(); } catch(e) {} return 1; };
-}
-if (typeof clearTimeout === 'undefined') {
-    globalThis.clearTimeout = function() {};
-}
 
-const TMDB_API_KEY = "439c478a771f35c05022f9feabcca01c";
-const TMDB_BASE = "https://api.themoviedb.org/3";
-const RESOLVER_BASE = "https://anidap.lol";
-const STREAM_BASE = "https://chad.anidap.lol/rest/api";
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
+const AD_NAME = 'AnimeDekho';
+const AD_BASE = 'https://animedekho.tv';
+const AD_API = AD_BASE + '/wp-json/dgt/v1/';
+const AD_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const AD_TMDB_KEY = '439c478a771f35c05022f9feabcca01c';
+const AD_LANG = { hin: 'hi', hi: 'hi', hindi: 'hi', tam: 'ta', ta: 'ta', tamil: 'ta', tel: 'te', te: 'te', telugu: 'te', eng: 'en', en: 'en', english: 'en', jpn: 'ja', ja: 'ja', japanese: 'ja', ben: 'bn', bn: 'bn', bengali: 'bn', mal: 'ml', ml: 'ml', malayalam: 'ml', kan: 'kn', kn: 'kn', kannada: 'kn', kor: 'ko', ko: 'ko', korean: 'ko', mar: 'mr', mr: 'mr', marathi: 'mr' };
+const AD_LANG_LABEL = { hi: 'Hindi', ta: 'Tamil', te: 'Telugu', en: 'English', ja: 'Japanese', bn: 'Bengali', ml: 'Malayalam', kn: 'Kannada', ko: 'Korean', mr: 'Marathi' };
 
-// Working server IDs confirmed from chad.anidap.lol
-const DEFAULT_SERVERS = {
-  subProviders: [
-    { id: "zuna", default: true, tip: "Soft sub, Fast, High quality" },
-    { id: "sora", default: false, tip: "Soft sub, Fast, High quality" }
-  ],
-  dubProviders: [
-    { id: "sora", default: true, tip: "Soft sub, Fast, High quality" },
-    { id: "zuna", default: false, tip: "Soft sub, Fast, High quality" }
-  ]
-};
+// ---------------------------------------------------------------- helpers
 
-const cache = new Map();
-const pending = new Map();
-
-function normalized(value) {
-  return String(value || "")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-function words(value) {
-  return normalized(value).split(/\s+/).filter((word) => word.length > 1);
-}
-
-function titles(result) {
-  const title = result && result.title;
-  if (title && typeof title === "object") {
-    return [title.english, title.romaji, title.native, title.userPreferred].filter(Boolean);
-  }
-  return [title, result && result.name].filter(Boolean);
-}
-
-async function jsonFetch(url, options = {}, timeout = 9000) {
-  const headers = {
-    Accept: "application/json, text/plain, */*",
-    "User-Agent": USER_AGENT,
-    ...(options.headers || {})
-  };
-  if (url.includes("anidap.lol")) {
-    headers.Origin = RESOLVER_BASE;
-    headers.Referer = `${RESOLVER_BASE}/`;
-  }
-  const response = await fetch(url, { ...options, headers });
-  if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`);
-  return await response.json();
-}
-
-async function retryJsonFetch(url, options = {}, timeout = 9000, attempts = 2) {
-  let lastError;
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      return await jsonFetch(url, options, timeout);
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  throw lastError;
-}
-
-async function cached(key, task, ttl = 300000) {
-  const current = cache.get(key);
-  if (current && current.expires > Date.now()) return current.value;
-  if (pending.has(key)) return pending.get(key);
-  const promise = Promise.resolve().then(task);
-  pending.set(key, promise);
+async function adFetch(url, options) {
+  const opts = Object.assign({ timeoutMs: 10000 }, options || {});
+  opts.headers = Object.assign({ 'User-Agent': AD_UA }, opts.headers || {});
+  let timer;
   try {
-    const value = await promise;
-    cache.set(key, { value, expires: Date.now() + ttl });
-    return value;
-  } finally {
-    pending.delete(key);
-  }
+    return await Promise.race([
+      fetch(url, opts),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout ' + url)), opts.timeoutMs + 1000); })
+    ]);
+  } finally { if (timer) clearTimeout(timer); }
+}
+async function adText(url, options) { const r = await adFetch(url, options); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url); return { text: await r.text(), url: r.url || url }; }
+async function adJson(url, options) { const r = await adFetch(url, Object.assign({}, options, { headers: Object.assign({ Accept: 'application/json' }, (options || {}).headers || {}) })); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url); return r.json(); }
+
+function adDecode(s) {
+  return String(s || '').replace(/&#(x[0-9a-f]+|\d+);/gi, (_, n) => String.fromCharCode(n[0].toLowerCase() === 'x' ? parseInt(n.slice(1), 16) : Number(n)))
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+}
+function adNorm(s) { return String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function adAbs(u, base) { try { const x = new URL(adDecode(u).replace(/\\\//g, '/'), base); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (_) { return null; } }
+function adB64(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return atob(s); }
+function adIframes(html, base) { const out = []; for (const m of String(html).matchAll(/<iframe\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi)) { const u = adAbs(m[1], base); if (u) out.push(u); } return out; }
+function adTitleOf(html) { const m = String(html).match(/<title[^>]*>([\s\S]*?)<\/title>/i); return m ? adDecode(m[1]).trim() : ''; }
+function adLiteral(s) { return s.replace(/\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|([\\'"/nrt]))/gi, (_, x, u, c) => x || u ? String.fromCharCode(parseInt(x || u, 16)) : ({ n: '\n', r: '\r', t: '\t' }[c] || c)); }
+function adUnpack(html) {
+  return String(html).replace(/}\s*\(\s*'((?:\\.|[^'\\])*)'\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*'((?:\\.|[^'\\])*)'\.split\('\|'\)/g, (_, p, radix, count, words) => {
+    const table = adLiteral(words).split('|'), r = Number(radix);
+    if (r < 2 || r > 62 || Number(count) > 10000) return '';
+    const num = s => { let n = 0; for (const c of s) { const v = c >= 'a' && c <= 'z' ? c.charCodeAt(0) - 87 : c >= 'A' && c <= 'Z' ? c.charCodeAt(0) - 29 : Number(c); if (!Number.isFinite(v) || v >= r) return -1; n = n * r + v; } return n; };
+    return adLiteral(p).replace(/\b[0-9a-zA-Z]+\b/g, t => { const n = num(t); return n >= 0 && table[n] ? table[n] : t; });
+  });
 }
 
-async function tmdbInfo(id, type, season) {
-  const mediaType = type === "movie" ? "movie" : "tv";
-  // Handle IMDb IDs
-  if (String(id).startsWith("tt")) {
-    const findData = await jsonFetch(
-      `${TMDB_BASE}/find/${encodeURIComponent(id)}?api_key=${TMDB_API_KEY}&external_source=imdb_id`
-    );
-    const match = (findData.tv_results && findData.tv_results[0]) ||
-                  (findData.movie_results && findData.movie_results[0]);
-    if (!match) throw new Error(`TMDB find failed for ${id}`);
-    const mainTitle = match.name || match.title || match.original_name || "";
-    return { title: mainTitle, searchTitles: [mainTitle], year: (match.first_air_date || match.release_date || "").slice(0, 4) };
-  }
-  const details = await jsonFetch(
-    `${TMDB_BASE}/${mediaType}/${encodeURIComponent(id)}?api_key=${TMDB_API_KEY}`
-  );
-  const mainTitle = details.title || details.name || details.original_title || details.original_name || "";
-  const searchTitles = [mainTitle, details.original_title, details.original_name].filter(Boolean);
-  let year = (details.release_date || details.first_air_date || "").slice(0, 4);
-  if (mediaType === "tv" && Number(season) > 0) {
+// A file/page title that names a different episode of the requested season is a wrong upload.
+function adEpisodeMatches(title, target) {
+  if (!target.tv || !title) return true;
+  const t = String(title).replace(/\b(?:19|20)\d{2}\b/g, ' ').replace(/\b\d{3,4}p\b/gi, ' ');
+  let season = null, ep = null, m;
+  if ((m = t.match(/\bS(\d{1,2})\s*[-.]?\s*E(\d{1,4})\b/i))) { season = +m[1]; ep = +m[2]; }
+  else if ((m = t.match(/\bseason\s*[-:]?\s*(\d{1,2})\b[\s\S]{0,12}?\b(?:episode|ep)\s*[-:]?\s*(\d{1,4})\b/i))) { season = +m[1]; ep = +m[2]; }
+  else if ((m = t.match(/\b(?:episode|ep)\s*[-:.]?\s*(\d{1,4})\b/i))) { ep = +m[1]; }
+  if (ep == null) return true;
+  if (ep === target.episode) return true;
+  // Different episode number: only acceptable as absolute numbering from another season label.
+  return season != null && season !== target.season;
+}
+
+// Ranged probe; follows redirects by hand (some edges reject an Origin header or need the Referer kept).
+async function adProbeFile(url, headers) {
+  const h = Object.assign({}, headers || {}, { Range: 'bytes=0-1' });
+  let current = url;
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const seasonData = await jsonFetch(
-        `${TMDB_BASE}/tv/${encodeURIComponent(id)}/season/${encodeURIComponent(season)}?api_key=${TMDB_API_KEY}`
-      );
-      if (seasonData.name) searchTitles.unshift(seasonData.name);
-      if (seasonData.air_date) year = seasonData.air_date.slice(0, 4);
-      if (Number(season) > 1) {
-        searchTitles.push(`${mainTitle} Season ${season}`, `${mainTitle} S${season}`);
+      current = url;
+      let r = await adFetch(current, { headers: h, redirect: 'manual', timeoutMs: 9000 });
+      for (let hop = 0; hop < 4 && r.status >= 300 && r.status < 400; hop++) {
+        const next = r.headers.get('location'); if (!next) break;
+        current = new URL(next, current).href;
+        r = await adFetch(current, { headers: h, redirect: 'manual', timeoutMs: 9000 });
       }
-    } catch (_) {
-      if (Number(season) > 1) searchTitles.push(`${mainTitle} Season ${season}`, `${mainTitle} S${season}`);
+      const type = (r.headers.get('content-type') || '').toLowerCase();
+      if ((r.status === 206 || r.status === 200) && !/text\/html|application\/json/.test(type)) {
+        const range = r.headers.get('content-range') || '';
+        const size = Number((range.match(/\/(\d+)/) || [])[1] || r.headers.get('content-length') || 0);
+        return { ok: true, size };
+      }
+      if (r.status === 404 || r.status === 403 || r.status === 410) return { ok: false };
+    } catch (_) { }
+  }
+  return { ok: false };
+}
+// Fetch a playlist; follow the best variant and confirm a segment answers.
+async function adProbeHls(url, headers, depth) {
+  depth = depth || 0; if (depth > 2) return false;
+  try {
+    const r = await adFetch(url, { headers, timeoutMs: 10000 }); if (!r.ok) return false;
+    const base = r.url || url, body = (await r.text()).trim();
+    if (!body.startsWith('#EXTM3U')) return false;
+    const lines = body.split(/\r?\n/).map(l => l.trim());
+    const variants = [];
+    for (let i = 0; i < lines.length; i++) if (lines[i].startsWith('#EXT-X-STREAM-INF')) { const u = lines.slice(i + 1).find(l => l && !l.startsWith('#')); const res = /RESOLUTION=(\d+)x(\d+)/.exec(lines[i]); if (u) variants.push({ u, a: res ? res[1] * res[2] : 0 }); }
+    if (variants.length) { variants.sort((a, b) => b.a - a.a); for (const v of variants.slice(0, 2)) if (await adProbeHls(new URL(v.u, base).href, headers, depth + 1)) return true; return false; }
+    const seg = lines.find(l => l && !l.startsWith('#')); if (!seg) return false;
+    const s = await adFetch(new URL(seg, base).href, { headers: Object.assign({}, headers, { Range: 'bytes=0-1023' }), timeoutMs: 9000 });
+    return (s.ok || s.status === 206) && !/text\/html|application\/json/i.test(s.headers.get('content-type') || '');
+  } catch (_) { return false; }
+}
+function adAudioTracks(master) {
+  const tracks = [];
+  for (const m of String(master).matchAll(/^#EXT-X-MEDIA:(.*)$/gim)) {
+    const attrs = m[1], read = k => { const f = attrs.match(new RegExp('(?:^|,)' + k + '="([^"]*)"', 'i')) || attrs.match(new RegExp('(?:^|,)' + k + '=([^,]*)', 'i')); return f ? f[1].trim() : ''; };
+    if (read('TYPE').toUpperCase() !== 'AUDIO') continue;
+    const code = AD_LANG[read('LANGUAGE').toLowerCase().split(/[-_]/)[0]] || AD_LANG[read('NAME').toLowerCase()] || 'und';
+    if (!tracks.some(t => t.language === code)) tracks.push({ language: code, label: AD_LANG_LABEL[code] || read('NAME') || code, isDefault: /^yes$/i.test(read('DEFAULT')) });
+  }
+  return tracks;
+}
+// Name the best rendition by width so letterboxed encodes (1280x536) still read as 720p.
+function adMasterQuality(body) {
+  let w = 0, h = 0;
+  for (const m of String(body).matchAll(/RESOLUTION=(\d+)x(\d+)/g)) if (+m[1] > w) { w = +m[1]; h = +m[2]; }
+  if (!w) return 'Auto';
+  return w >= 3200 ? '2160p' : w >= 1800 ? '1080p' : w >= 1200 ? '720p' : w >= 800 ? '480p' : h + 'p';
+}
+function adHeightOf(label) { return parseInt(String(label || '').replace(/[^0-9]/g, ''), 10) || 0; }
+
+// ---------------------------------------------------------------- Abyss / Hydrax (from animesalt.js)
+// The player page embeds `const datas = "<base64 JSON>"`; its `media` field is AES-256-CTR encrypted
+// (key = ASCII md5hex(user_id:slug:md5_id), counter = first 16 key bytes). Abyss's native mode plays
+// https://<host>/sora/<size>/<token>, token = btoa(btoa(AES-CTR('/mp4/<md5_id>/<res_id>/<size>?v=<slug>')))
+// keyed by md5 of the size *number*; the player's md5 hashes numbers as raw digit values. The MP4 needs
+// the player Referer and must not carry an Origin header.
+const ABYSS_REFERER = 'https://player.abyssplayer.com/';
+function abyssCrypto() { try { return require('crypto-js'); } catch (_) { return globalThis.CryptoJS || null; } }
+function abyssWordArray(C, bytes) { const words = []; for (let i = 0; i < bytes.length; i++) words[i >>> 2] |= bytes[i] << (24 - (i % 4) * 8); return C.lib.WordArray.create(words, bytes.length); }
+function abyssWordBytes(wa) { const out = new Uint8Array(wa.sigBytes); for (let i = 0; i < wa.sigBytes; i++) out[i] = (wa.words[i >>> 2] >>> (24 - (i % 4) * 8)) & 255; return out; }
+function abyssMd5(C, value) {
+  if (typeof value === 'number') return C.MD5(abyssWordArray(C, String(value).split('').map(Number))).toString();
+  return C.MD5(String(value)).toString();
+}
+function abyssCtr(C, keySource, bytes) {
+  const keyHex = abyssMd5(C, keySource), keyBytes = Array.from(keyHex, ch => ch.charCodeAt(0));
+  const counter = keyBytes.slice(0, 16), blocks = Math.ceil(bytes.length / 16), stream = [];
+  for (let b = 0; b < blocks; b++) { stream.push(...counter); for (let i = 15; i >= 0; i--) { counter[i] = (counter[i] + 1) & 255; if (counter[i]) break; } }
+  const key = abyssWordArray(C, keyBytes);
+  const keystream = abyssWordBytes(C.AES.encrypt(abyssWordArray(C, stream), key, { mode: C.mode.ECB, padding: C.pad.NoPadding }).ciphertext);
+  const out = new Uint8Array(bytes.length); for (let i = 0; i < bytes.length; i++) out[i] = bytes[i] ^ keystream[i]; return out;
+}
+function abyssLatin1(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + 8192))); return s; }
+function abyssUtf8(bytes) { if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(bytes); return decodeURIComponent(escape(abyssLatin1(bytes))); }
+function abyssBtoa(s) { return btoa(s).replace(/=+$/, ''); }
+function abyssPlayerData(html) {
+  const C = abyssCrypto(); if (!C) return null;
+  const match = String(html).match(/(?:const|let|var)\s+datas\s*=\s*["']([A-Za-z0-9+/=_-]+)["']/); if (!match) return null;
+  const data = JSON.parse(adB64(match[1]));
+  if (typeof data.media === 'string') {
+    const raw = Uint8Array.from(data.media, ch => ch.charCodeAt(0) & 255);
+    data.media = JSON.parse(abyssUtf8(abyssCtr(C, data.user_id + ':' + data.slug + ':' + data.md5_id, raw)));
+  }
+  return data;
+}
+function abyssSoraUrl(C, data, source, host) {
+  const path = '/mp4/' + data.md5_id + '/' + source.res_id + '/' + source.size + '?v=' + data.slug;
+  return 'https://' + host + '/sora/' + source.size + '/' + abyssBtoa(abyssBtoa(abyssLatin1(abyssCtr(C, source.size, Array.from(new TextEncoder().encode(path))))));
+}
+async function adAbyss(slug, ctx) {
+  const page = 'https://abyssplayer.com/' + slug;
+  const { text: html } = await adText(page, { headers: { Referer: AD_BASE + '/' } });
+  const fileTitle = adTitleOf(html);
+  if (!adEpisodeMatches(fileTitle, ctx.target)) return [];
+  const C = abyssCrypto(), data = abyssPlayerData(html), mp4 = data && data.media && data.media.mp4;
+  if (!C || !mp4 || !Array.isArray(mp4.sources) || !Array.isArray(mp4.domains) || !data.md5_id || !data.slug) return [];
+  const usable = mp4.sources.filter(s => s && Number(s.size) > 0 && s.res_id != null && s.label);
+  const av1Sizes = usable.filter(s => String(s.codec).toLowerCase() === 'av1').map(s => Number(s.size));
+  const h264 = usable.filter(s => String(s.codec || 'h264').toLowerCase() === 'h264' && !av1Sizes.includes(Number(s.size))), pool = h264.length ? h264 : usable;
+  const byLabel = {};
+  for (const s of pool) { const prev = byLabel[s.label]; if (!prev || (!!s.status > !!prev.status) || (!!s.status === !!prev.status && Number(s.size) > Number(prev.size))) byLabel[s.label] = s; }
+  const picks = Object.values(byLabel).filter(s => adHeightOf(s.label) >= 480).sort((a, b) => adHeightOf(b.label) - adHeightOf(a.label)).slice(0, 2);
+  const headers = { Referer: ABYSS_REFERER, 'User-Agent': AD_UA };
+  const out = await Promise.all(picks.map(async s => {
+    const host = mp4.domains.find(d => String(d).includes(s.sub)) || mp4.domains[Number(s.size) % mp4.domains.length]; if (!host) return null;
+    const url = abyssSoraUrl(C, data, { size: Number(s.size), res_id: s.res_id }, host);
+    const probe = await adProbeFile(url, headers); if (!probe.ok) return null;
+    return { url, type: 'mp4', quality: s.label, headers, fileTitle, size: probe.size || Number(s.size) };
+  }));
+  return out.filter(Boolean);
+}
+
+// ---------------------------------------------------------------- MyStream (Vidstream: ravok.buzz / as-cdn)
+async function adMyStream(url, ctx) {
+  const { text: html, url: actual } = await adText(url, { headers: { Referer: ctx.playerReferer || AD_BASE + '/' } });
+  const content = adUnpack(html);
+  const match = content.match(/(?:VPlayer|FirePlayer)\(\s*["']([a-z0-9]+)["']\s*,\s*(\{[\s\S]*?\})\s*,\s*(?:true|false)/i);
+  if (!match) return [];
+  let config = {}; try { config = JSON.parse(match[2]); } catch (_) { }
+  if (config.title && !adEpisodeMatches(config.title, ctx.target)) return [];
+  const origin = new URL(actual).origin;
+  const api = await adJson(origin + '/player/index.php?data=' + encodeURIComponent(match[1]) + '&do=getVideo', {
+    method: 'POST',
+    headers: { Referer: actual, Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
+    body: 'hash=' + encodeURIComponent(match[1]) + '&r=' + encodeURIComponent(AD_BASE + '/')
+  });
+  const master = adAbs(api.securedLink || api.videoSource, actual); if (!master) return [];
+  const headers = { Referer: actual, Origin: origin, 'User-Agent': AD_UA };
+  const mr = await adFetch(master, { headers }); if (!mr.ok) return [];
+  const body = (await mr.text()).trim(); if (!body.startsWith('#EXTM3U')) return [];
+  if (!await adProbeHls(master, headers)) return [];
+  const subtitles = [];
+  await Promise.all((config.tracks || []).filter(t => t && t.kind === 'captions' && t.file).map(async t => {
+    const su = adAbs(t.file, actual); if (!su) return;
+    try { const sr = await adFetch(su, { headers, timeoutMs: 8000 }); const body = sr.ok ? await sr.text() : ''; if (/^\s*(?:WEBVTT|\d+\s*\r?\n\s*\d{1,2}:\d{2})/.test(body) && body.includes('-->')) subtitles.push({ url: su, label: t.label || 'Subtitles', lang: AD_LANG[String(t.language || t.label || '').toLowerCase()] || 'und', headers }); } catch (_) { }
+  }));
+  return [{ url: master, type: 'm3u8', quality: adMasterQuality(body), headers, subtitles, tracks: adAudioTracks(body), fileTitle: config.title || '' }];
+}
+
+// ---------------------------------------------------------------- StreamRuby (rubystm / nuvorel / streamruby)
+async function adStreamRuby(url, ctx) {
+  const first = await adText(url, { headers: { Referer: ctx.playerReferer || AD_BASE + '/' } });
+  let html = first.text; const actual = first.url, origin = new URL(actual).origin;
+  const code = new URL(actual).pathname.replace(/\.html?$/i, '').split('/').pop().split('-').pop();
+  if (!/sources\s*:\s*\[/.test(html) && /name=["']op["'][^>]*value=["']embed/.test(html) && /^[A-Za-z0-9]{12}$/.test(code)) {
+    const r = await adFetch(origin + '/dl', { method: 'POST', headers: { Referer: actual, Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'op=embed&file_code=' + code + '&auto=1&referer=' + encodeURIComponent(AD_BASE + '/') });
+    if (!r.ok) return []; html = await r.text();
+  }
+  html = adUnpack(html);
+  const m = html.match(/sources\s*:\s*\[\s*\{\s*file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/i); if (!m) return [];
+  const master = adAbs(m[1], actual); if (!master) return [];
+  const headers = { Referer: origin + '/', Origin: origin, 'User-Agent': AD_UA };
+  const mr = await adFetch(master, { headers }); if (!mr.ok) return [];
+  const body = (await mr.text()).trim(); if (!body.startsWith('#EXTM3U')) return [];
+  if (!await adProbeHls(master, headers)) return [];
+  const duration = Number((html.match(/duration\s*:\s*["']?([\d.]+)/) || [])[1] || 0);
+  return [{ url: master, type: 'm3u8', quality: adMasterQuality(body), headers, subtitles: [], tracks: adAudioTracks(body), duration }];
+}
+
+// ---------------------------------------------------------------- Vidmoly
+async function adVidmoly(url, ctx) {
+  const { text, url: actual } = await adText(url, { headers: { Referer: ctx.playerReferer || AD_BASE + '/' } });
+  const fileTitle = adTitleOf(text);
+  if (!adEpisodeMatches(fileTitle, ctx.target)) return [];
+  const html = adUnpack(text);
+  const m = html.match(/sources\s*:\s*\[\s*\{\s*file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/i); if (!m) return [];
+  const master = adAbs(m[1], actual); if (!master) return [];
+  const origin = new URL(actual).origin, headers = { Referer: origin + '/', Origin: origin, 'User-Agent': AD_UA };
+  const mr = await adFetch(master, { headers }); if (!mr.ok) return [];
+  const body = (await mr.text()).trim(); if (!body.startsWith('#EXTM3U')) return [];
+  if (!await adProbeHls(master, headers)) return [];
+  const subtitles = [];
+  for (const s of html.matchAll(/file\s*:\s*["']([^"']+\.vtt[^"']*)["']\s*,\s*label\s*:\s*["']([^"']+)["']/gi)) { const su = adAbs(s[1], actual); if (su) subtitles.push({ url: su, label: s[2], lang: AD_LANG[s[2].toLowerCase()] || 'und' }); }
+  return [{ url: master, type: 'm3u8', quality: adMasterQuality(body), headers, subtitles, tracks: adAudioTracks(body), fileTitle }];
+}
+
+// ---------------------------------------------------------------- HubCopy (mirror wrapper → StreamRuby / Vidmoly)
+async function adHubCopy(url, ctx) {
+  const { text, url: actual } = await adText(url, { headers: { Referer: AD_BASE + '/' } });
+  const fileTitle = adTitleOf(text);
+  if (!adEpisodeMatches(fileTitle, ctx.target)) return [];
+  const m = text.match(/const\s+D\s*=\s*(\{[\s\S]*?\})\s*,\s*KEY/); if (!m) return [];
+  let D; try { D = JSON.parse(m[1]); } catch (_) { return []; }
+  const wanted = ['streamruby', 'vidmoly'].filter(h => (D.players || []).some(p => p.host === h));
+  for (const host of wanted) {
+    try {
+      const r = await adFetch(new URL('/e/' + D.slug + '/v/' + encodeURIComponent(host) + '?t=' + encodeURIComponent(D.t), actual).href, { headers: { Referer: actual }, redirect: 'manual' });
+      const loc = r.headers.get('location'); if (!loc) continue;
+      const target = new URL(loc, actual).href;
+      const res = host === 'streamruby' ? await adStreamRuby(target, ctx) : await adVidmoly(target, ctx);
+      if (res.length) return res.map(s => Object.assign(s, { fileTitle: s.fileTitle || fileTitle, via: host === 'streamruby' ? 'StreamRuby' : 'Vidmoly' }));
+    } catch (_) { }
+  }
+  return [];
+}
+
+// ---------------------------------------------------------------- Vidstream-2 (/play/… → get2.php file list)
+async function adPlayGet2(url, ctx) {
+  const { text, url: actual } = await adText(url, { headers: { Referer: ctx.pageUrl } });
+  const frame = adIframes(text, actual).find(u => /\/play\/get2?\.php/.test(u)); if (!frame) return [];
+  const { text: page } = await adText(frame, { headers: { Referer: actual } });
+  const m = page.match(/const\s+CFG\s*=\s*(\{[\s\S]*?\})\s*;\s*\n/) || page.match(/const\s+CFG\s*=\s*(\{.*?\});/); if (!m) return [];
+  let cfg; try { cfg = JSON.parse(m[1]); } catch (_) { return []; }
+  if (!adEpisodeMatches(cfg.title, ctx.target)) return [];
+  const list = (cfg.sources || []).filter(s => s && s.url).sort((a, b) => adHeightOf(b.q) - adHeightOf(a.q)).slice(0, 3);
+  const out = await Promise.all(list.map(async s => {
+    const p = await adProbeFile(s.url, {}); if (!p.ok) return null;
+    return { url: s.url, type: 'mkv', quality: s.q, headers: {}, size: p.size, fileTitle: cfg.title };
+  }));
+  // The list sometimes repeats one file under two quality labels; keep the higher label only.
+  const sizes = {};
+  return out.filter(s => s && (!s.size || !sizes[s.size]) && (sizes[s.size] = 1));
+}
+
+// ---------------------------------------------------------------- Vidstream-3 (blakiteapi → rumble.cloud)
+async function adBlakite(url, ctx) {
+  const inner = new URL(url).searchParams.get('id') || url;
+  const { text } = await adText(inner, { headers: { Referer: AD_BASE + '/' } });
+  const m = text.match(/CFG\s*=\s*(\{[\s\S]*?\})\s*;/); if (!m) return [];
+  let cfg; try { cfg = JSON.parse(m[1]); } catch (_) { return []; }
+  if (cfg.err || !cfg.dataId || !adEpisodeMatches(cfg.title, ctx.target)) return [];
+  const B = (text.match(/const\s+B\s*=\s*'([^']+)'/) || [])[1] || 'https://hugh.cdn.rumble.cloud/video/';
+  const code = { 240: 'oaa', 360: 'baa', 480: 'caa', 720: 'gaa', 1080: 'haa' }, order = [240, 360, 480, 720, 1080];
+  const isHls = String(cfg.format || '').toUpperCase() === 'M3U8';
+  const items = [];
+  if (isHls && cfg.ranges) {
+    for (const line of String(cfg.ranges).split(/\r?\n/)) { const r = line.match(/(\d+-\d+)\s*\(\s*(\d+)\s*p\s*\)/i); if (r && code[+r[2]]) items.push({ h: +r[2], url: B + cfg.dataId + '.' + code[+r[2]] + '.tar?r_file=chunklist.m3u8&r_type=application%2Fvnd.apple.mpegurl&r_range=' + r[1] }); }
+  } else {
+    const n = Math.min(cfg.qid || order.length, order.length);
+    for (let i = 0; i < n; i++) items.push({ h: order[i], url: isHls ? B + cfg.dataId + '.' + code[order[i]] + '.tar?r_file=chunklist.m3u8&r_type=application%2Fvnd.apple.mpegurl' : B + cfg.dataId + '.' + code[order[i]] + '.mp4' });
+  }
+  const picks = items.filter(i => i.h >= 480).sort((a, b) => b.h - a.h).slice(0, 2);
+  const out = await Promise.all(picks.map(async i => {
+    if (isHls) return await adProbeHls(i.url, {}) ? { url: i.url, type: 'm3u8', quality: i.h + 'p', headers: {}, fileTitle: cfg.title } : null;
+    const p = await adProbeFile(i.url, {}); return p.ok ? { url: i.url, type: 'mp4', quality: i.h + 'p', headers: {}, size: p.size, fileTitle: cfg.title } : null;
+  }));
+  return out.filter(Boolean);
+}
+
+// ---------------------------------------------------------------- VidSrc (GDFlix) / OPlayer (HubCloud) link services
+function adPixeldrain(u) { const m = String(u || '').match(/pixeldrain\.[a-z]+\/(?:u|api\/file)\/([A-Za-z0-9]+)/); return m ? 'https://pixeldrain.dev/api/file/' + m[1] : null; }
+async function adLinkService(url, kind) {
+  const data = await adJson(url + (url.includes('?') ? '&' : '?') + 'fetch=1', { headers: { Referer: url }, timeoutMs: 20000 });
+  const cands = [];
+  if (kind === 'gdflix') {
+    const r = data.results || {};
+    if (r.cloud_r2 && r.cloud_r2.url) cands.push({ url: r.cloud_r2.url, via: 'R2' });
+    if (r.direct_mgt && r.direct_mgt.url) cands.push({ url: r.direct_mgt.url, via: 'MGT' });
+    if (r.pixeldrain && adPixeldrain(r.pixeldrain.url)) cands.push({ url: adPixeldrain(r.pixeldrain.url), via: 'PixelDrain' });
+    if (r.instant_dl && r.instant_dl.url) cands.push({ url: r.instant_dl.url, via: 'Instant (play soon)', fallback: true });
+  } else {
+    const l = data.links || {};
+    if (l.fsl) cands.push({ url: l.fsl, via: 'FSL' });
+    if (l.fsl_v2) cands.push({ url: l.fsl_v2, via: 'FSL-2' });
+    if (l.server_10gbps_download) cands.push({ url: l.server_10gbps_download, via: '10Gbps (play soon)' });
+    for (const b of l.buttons || []) { const p = adPixeldrain(b && b.url); if (p) cands.push({ url: p, via: 'PixelDrain' }); }
+  }
+  const seen = {}, list = cands.filter(c => /^https?:\/\//.test(c.url) && !seen[c.url] && (seen[c.url] = 1));
+  const checked = await Promise.all(list.map(async c => { const p = await adProbeFile(c.url, {}); return p.ok ? Object.assign(c, { size: p.size }) : null; }));
+  let ok = checked.filter(Boolean);
+  if (ok.some(c => !c.fallback)) ok = ok.filter(c => !c.fallback);
+  const fileTitle = (decodeURIComponent((list.find(c => c.via === 'MGT') || {}).url || '').split('/').pop() || '');
+  return ok.map(c => ({ url: c.url, type: /\.mp4(?:$|\?)/i.test(c.url) ? 'mp4' : 'mkv', quality: '', headers: {}, size: c.size, via: c.via, fileTitle }));
+}
+
+// ---------------------------------------------------------------- per-server dispatch
+async function adResolveHost(url, ctx) {
+  const host = new URL(url).hostname.toLowerCase(), path = new URL(url).pathname;
+  if (/(?:^|\.)(?:abyssplayer\.com|abyss\.to)$/.test(host) || host === 'short.icu') { const slug = path.split('/').filter(Boolean).pop(); return slug ? adAbyss(slug, ctx) : []; }
+  if (/ravok\.|as-cdn/.test(host)) return adMyStream(url, ctx);
+  if (/rubystm|streamruby|nuvorel/.test(host)) return adStreamRuby(url, ctx);
+  if (/vidmoly/.test(host)) return adVidmoly(url, ctx);
+  if (/hubcopy/.test(host)) return adHubCopy(url, ctx);
+  if (/blakiteapi/.test(host)) return adBlakite(url, ctx);
+  if (host.endsWith('animedekho.tv')) {
+    if (/^\/aaa\/get\/play\.php/.test(path)) return adLinkService(url, 'gdflix');
+    if (/^\/aaa\/ad\/goblin\/?$/.test(path)) return adLinkService(url, 'hubcloud');
+  }
+  return []; // other hosts (mirror pickers, encrypted players) are not resolved
+}
+async function adResolveSource(src, ctx) {
+  const url = src.embed; if (!url) return [];
+  const u = new URL(url), path = u.pathname;
+  if (/^\/aaa\/myth\/(?:play2?|dl2?)\.php/.test(path)) { // NeoCDN: base64 of an Abyss / short.icu link
+    let target = null; try { target = adB64(u.searchParams.get('id') || ''); } catch (_) { }
+    return target && /^https?:\/\//.test(target) ? adResolveHost(target, ctx) : [];
+  }
+  if (/^\/aaa\/blakite\//.test(path)) return adBlakite(url, ctx);
+  if (/^\/play\//.test(path)) return adPlayGet2(url, ctx);
+  if (/^\/player\.php$/.test(path) || /^\/embed\//.test(path)) {
+    const { text, url: actual } = await adText(url, { headers: { Referer: ctx.pageUrl } });
+    const frame = adIframes(text, actual)[0]; if (!frame) return [];
+    return adResolveHost(frame, Object.assign({}, ctx, { playerReferer: actual }));
+  }
+  return adResolveHost(url, ctx);
+}
+
+// ---------------------------------------------------------------- catalog
+async function adTarget(tmdbId, mediaType, season, episode) {
+  const ctx = globalThis.MORROW_MEDIA_CONTEXT || {};
+  const key = globalThis.TMDB_API_KEY || AD_TMDB_KEY;
+  let isMovie = mediaType === 'movie';
+  let info = null;
+  try { info = await adJson('https://api.themoviedb.org/3/' + (isMovie ? 'movie' : 'tv') + '/' + tmdbId + '?api_key=' + key); } catch (_) { }
+  if (!info && mediaType === 'anime') { try { info = await adJson('https://api.themoviedb.org/3/movie/' + tmdbId + '?api_key=' + key); isMovie = !!info; } catch (_) { } }
+  const titles = [];
+  const add = t => { if (t && !titles.some(x => adNorm(x) === adNorm(t))) titles.push(String(t)); };
+  if (info) { add(info.name || info.title); add(info.original_name || info.original_title); }
+  if (mediaType === 'anime') { add(ctx.animeTitle); for (const a of ctx.animeTitleAliases || []) add(a); }
+  if (!titles.length) return null;
+  const date = info && (info.first_air_date || info.release_date) || '';
+  const useAnime = mediaType === 'anime' && ctx.animeSeason != null;
+  return {
+    tmdbId: String(tmdbId), tv: !isMovie, titles, year: parseInt(date.slice(0, 4), 10) || null,
+    season: isMovie ? 0 : Number(useAnime ? ctx.animeSeason : season) || 1,
+    episode: isMovie ? 0 : Number(useAnime ? (ctx.animeSeasonEpisode || episode) : episode) || 1
+  };
+}
+async function adFindEntry(target) {
+  const type = target.tv ? 'series' : 'movie', pool = [];
+  const queries = target.titles.slice(0, 3);
+  const results = await Promise.all(queries.map(q => adJson(AD_API + 'suggest?q=' + encodeURIComponent(q)).then(j => j.items || []).catch(() => [])));
+  for (const list of results) for (const it of list) if (it && it.type === type && it.id && !pool.some(p => p.id === it.id)) pool.push(it);
+  if (!pool.length) return null;
+  // Pin by the TMDB link on the entry page.
+  const tmdbRe = new RegExp('themoviedb\\.org/' + (target.tv ? 'tv' : 'movie') + '/' + target.tmdbId + '(?![0-9])');
+  const pinned = await Promise.all(pool.slice(0, 6).map(async it => {
+    try { const { text } = await adText(it.url, { headers: { Referer: AD_BASE + '/' } }); return { it, page: text, hasTmdb: /themoviedb\.org\/(?:tv|movie)\/\d+/.test(text), match: tmdbRe.test(text) }; } catch (_) { return { it, page: '', hasTmdb: false, match: false }; }
+  }));
+  const hit = pinned.find(p => p.match); if (hit) return Object.assign({ pageHtml: hit.page }, hit.it);
+  // Fallback: exact title (+year when both sides have one), only for entries without a conflicting TMDB link.
+  const norms = target.titles.map(adNorm);
+  const exact = pinned.filter(p => !p.hasTmdb && norms.includes(adNorm(p.it.title)) && (!p.it.year || !target.year || Math.abs(p.it.year - target.year) <= 1));
+  return exact.length === 1 ? Object.assign({ pageHtml: exact[0].page }, exact[0].it) : null;
+}
+
+// ---------------------------------------------------------------- main
+async function getStreams(tmdbId, mediaType = 'tv', season = 1, episode = 1) {
+  try {
+    let target = await adTarget(tmdbId, mediaType, season, episode); if (!target) return [];
+    let entry = await adFindEntry(target);
+    // "anime" ids can be TMDB movies; a tv lookup that finds nothing here gets one movie retry.
+    if (!entry && mediaType === 'anime' && target.tv) {
+      const movie = await adTarget(tmdbId, 'movie', 0, 0);
+      if (movie) { const hit = await adFindEntry(movie); if (hit) { target = movie; entry = hit; } }
     }
-  }
-  return { title: mainTitle, searchTitles: [...new Set(searchTitles)], year };
-}
-
-function score(result, queries, year, mediaType) {
-  const resultTitles = titles(result).map(normalized);
-  let value = 0;
-  for (const resultTitle of resultTitles) {
-    for (const queryValue of queries) {
-      const query = normalized(queryValue);
-      if (!query) continue;
-      if (resultTitle === query) value = Math.max(value, 1000);
-      else if (resultTitle.includes(query) || query.includes(resultTitle)) value = Math.max(value, 360);
-      value = Math.max(value, words(query).filter((word) => resultTitle.includes(word)).length * 18);
+    if (!entry) { console.log('[' + AD_NAME + '] no catalog match for ' + target.titles[0]); return []; }
+    let episodeId = 0, pageUrl = entry.url, epName = '';
+    if (target.tv) {
+      const eps = await adJson(AD_API + 'episodes?series=' + entry.id + '&season=' + target.season);
+      const ep = (eps.episodes || []).find(e => !e.special && Number(e.episode) === target.episode);
+      if (!ep) { console.log('[' + AD_NAME + '] S' + target.season + 'E' + target.episode + ' not listed'); return []; }
+      episodeId = ep.id; pageUrl = ep.url || pageUrl; epName = ep.name || '';
     }
-  }
-  const resultYear = Number(result && result.releaseDate);
-  if (year && resultYear) {
-    const difference = Math.abs(Number(year) - resultYear);
-    if (difference === 0) value += 120;
-    else if (difference === 1) value += 35;
-    else if (difference > 3) value -= 40;
-  }
-  const wantedType = mediaType === "movie" ? "movie" : "tv";
-  const resultType = String((result && (result.type || result.format)) || "").toLowerCase();
-  if (resultType.includes(wantedType)) value += 20;
-  return value;
-}
-
-async function resolveAnime(info, mediaType) {
-  const queries = info.searchTitles.slice(0, 4);
-  const responses = await Promise.allSettled(
-    queries.map((query) =>
-      cached(`search:${normalized(query)}`, () =>
-        jsonFetch(`${RESOLVER_BASE}/api/anime/search?q=${encodeURIComponent(query)}`, {}, 5000)
-      )
-    )
-  );
-  const candidates = [];
-  const seen = new Set();
-  for (const response of responses) {
-    if (response.status !== "fulfilled") continue;
-    const results = response.value && response.value.results;
-    if (!Array.isArray(results)) continue;
-    for (const result of results) {
-      const id = String((result && result.id) || "");
-      if (!id || seen.has(id)) continue;
-      seen.add(id);
-      candidates.push({ result, score: score(result, queries, info.year, mediaType) });
-    }
-  }
-  candidates.sort((left, right) => right.score - left.score);
-  return candidates[0] && candidates[0].result;
-}
-
-function cleanTrack(url) {
-  return String(url || "").replace(/^https:\/\/{3,}/, "https://").replace(/^http:\/\/{3,}/, "http://");
-}
-
-function streamType(source) {
-  const type = String((source && (source.type || source.mimeType)) || "").toLowerCase();
-  const url = String((source && source.url) || "").toLowerCase();
-  if (type.includes("mpegurl") || url.includes(".m3u8")) return "hls";
-  if (type.includes("mpd") || url.includes(".mpd")) return "mpd";
-  return "mp4";
-}
-
-function quality(source) {
-  const text = `${(source && (source.quality || source.resolution)) || ""} ${(source && source.url) || ""}`;
-  const match = text.toLowerCase().match(/(2160|1440|1080|720|480|360)p?/);
-  return match ? `${match[1]}p` : "Auto";
-}
-
-async function allServerStreams(animeId, episode, servers) {
-  const subServers = (Array.isArray(servers && servers.subProviders) ? servers.subProviders : [])
-    .map((s) => ({ ...s, language: "SUB", isDub: false }));
-  const dubServers = (Array.isArray(servers && servers.dubProviders) ? servers.dubProviders : [])
-    .map((s) => ({ ...s, language: "DUB", isDub: true }));
-
-  const allServers = [...subServers, ...dubServers];
-  const seenKeys = new Set();
-  const unique = [];
-  for (const server of allServers) {
-    const key = `${server.language}:${server.id}`;
-    if (!server.id || seenKeys.has(key)) continue;
-    seenKeys.add(key);
-    unique.push(server);
-  }
-
-  const results = await Promise.allSettled(
-    unique.map(async (server) => {
-      const isDubParam = server.isDub ? "&isDub=true" : "";
-      const url = `${STREAM_BASE}/sources?id=${encodeURIComponent(animeId)}&epNum=${encodeURIComponent(episode)}&providerId=${encodeURIComponent(server.id)}${isDubParam}`;
-      const data = await retryJsonFetch(url, {}, 5000, 1);
-      return { server, data };
-    })
-  );
-
-  const streams = [];
-  const seenUrls = new Set();
-  for (const result of results) {
-    if (result.status !== "fulfilled") continue;
-    const { server, data } = result.value;
-    const sources = Array.isArray(data && data.sources) ? data.sources : [];
-    for (const source of sources) {
-      const url = String((source && source.url) || "");
-      const key = `${server.language}:${url}`;
-      if (!url || seenUrls.has(key)) continue;
-      seenUrls.add(key);
-      const q = quality(source);
-      const isDub = server.language === "DUB";
-      const serverName = String(server.id || "").toUpperCase();
-      streams.push({
-        name: `Server ${serverName} [${server.language}] â€¢ ${q}`,
-        title: `âš¡ ${q} | ${isDub ? "ðŸ—£ï¸ English Dub" : "ðŸ’¬ Japanese Sub"} | ðŸ“º Server ${serverName}`,
-        url,
-        quality: q,
-        language: isDub ? "en" : "ja",
-        type: streamType(source),
-        headers: data.headers || source.headers || {},
-        subtitles: Array.isArray(data.tracks)
-          ? data.tracks.map((track) => ({
-              url: cleanTrack(track.url),
-              language: track.lang || track.language || "en",
-              name: track.label || track.name || track.lang || "English"
-            })).filter((track) => track.url)
-          : [],
-        provider: "anidap-resolver"
+    const wr = await adFetch(AD_API + 'watch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Referer: pageUrl, Origin: AD_BASE },
+      body: JSON.stringify({ post_id: entry.id, episode_id: episodeId })
+    });
+    let watch = {}; try { watch = await wr.json(); } catch (_) { }
+    // Ad-shortener gate: stop here. Never follow the gate, dgt_verify, /skip/ or tv-mode pairing.
+    if (watch && watch.gated) { console.log('[' + AD_NAME + '] AnimeDekho is gated right now'); return []; }
+    if (!wr.ok || !watch || !Array.isArray(watch.sources)) { console.log('[' + AD_NAME + '] watch failed (HTTP ' + wr.status + ')'); return []; }
+    const ctx = { target, pageUrl };
+    // Only servers the site itself shows; download-only rows reuse the same tokens as OPlayer/VidSrc.
+    const seen = {}, sources = (watch.sources || []).filter(s => s && s.show_embed && s.embed && !seen[s.embed] && (seen[s.embed] = 1));
+    sources.sort((a, b) => (a.rank_embed ?? 999) - (b.rank_embed ?? 999));
+    const resolved = await Promise.all(sources.map(s => adResolveSource(s, ctx).then(list => list.map(r => ({ r, s }))).catch(() => [])));
+    const label = target.tv ? target.titles[0] + ' · S' + target.season + ' E' + target.episode : target.titles[0] + (target.year ? ' (' + target.year + ')' : '');
+    const out = [], urls = {};
+    for (const { r, s } of resolved.flat()) {
+      if (urls[r.url]) continue; urls[r.url] = 1;
+      const server = String(s.server || 'Server').replace(/-(?:480|720|1080|2160)p$/i, '');
+      const siteAudio = String(s.quality || ''); // the API puts the audio in "quality" and the resolution in "language"
+      const tracks = r.tracks || [];
+      // Abyss/rumble/HLS without audio groups carry one (Hindi) track; MKV files keep every dub.
+      const multi = tracks.length > 1 || (r.type === 'mkv' && (/multi/i.test(siteAudio) || /multi[\s.-]*audio/i.test(r.fileTitle || '')));
+      let audio = multi ? 'Hindi (multi-audio)' : 'Hindi';
+      if (tracks.length > 1) audio = 'Hindi (multi-audio: ' + tracks.map(t => t.label).join(', ') + ')';
+      if (tracks.length && !tracks.some(t => t.language === 'hi')) continue; // advertised Hindi but the stream has none
+      // Prefer what the file itself reports, then the server's own suffix (OPlayer-720p), then the API field.
+      const suffix = (String(s.server || '').match(/-(\d{3,4}p)$/i) || [])[1];
+      const quality = r.quality && r.quality !== 'Auto' ? r.quality : suffix || (/^\d{3,4}p$/.test(s.language || '') ? s.language : 'Auto');
+      const via = r.via ? ' via ' + r.via : '';
+      const size = r.size ? ' · ' + (r.size / 1048576 >= 1024 ? (r.size / 1073741824).toFixed(2) + ' GB' : Math.round(r.size / 1048576) + ' MB') : '';
+      out.push({
+        name: AD_NAME + ' | ' + server + via + ' · ' + quality + ' [' + audio + ']',
+        title: label + (epName && target.tv ? ' — ' + epName : '') + (r.fileTitle ? '\n' + r.fileTitle : '') + size,
+        url: r.url,
+        quality,
+        type: r.type,
+        language: 'hi',
+        headers: r.headers && Object.keys(r.headers).length ? r.headers : undefined,
+        subtitles: (r.subtitles || []).map(t => ({ url: t.url, lang: t.lang || 'und', label: t.label || 'Subtitles', headers: t.headers })),
+        provider: 'animedekho'
       });
     }
-  }
-  return streams;
-}
-
-async function getStreams(tmdbId, mediaType = "tv", season = 1, episode = 1) {
-  try {
-    const safeSeason = Number(season) > 0 ? Number(season) : 1;
-    const safeEpisode = Number(episode) > 0 ? Number(episode) : 1;
-    const info = await cached(
-      `tmdb:${mediaType}:${tmdbId}:${safeSeason}`,
-      () => tmdbInfo(tmdbId, mediaType, safeSeason),
-      600000
-    );
-    const match = await resolveAnime(info, mediaType);
-    if (!match || !match.id) return [];
-
-    const details = await cached(
-      `detail:${match.id}`,
-      () => jsonFetch(`${RESOLVER_BASE}/api/anime/${encodeURIComponent(match.id)}`, {}, 5000),
-      300000
-    );
-    const animeId = details && details.data && details.data.id;
-    if (!animeId) return [];
-
-    let servers;
-    try {
-      servers = await cached(
-        `servers:${animeId}:${safeEpisode}`,
-        () => jsonFetch(`${STREAM_BASE}/servers?id=${encodeURIComponent(animeId)}&epNum=${safeEpisode}`, {}, 5000),
-        300000
-      );
-    } catch (_) {
-      servers = DEFAULT_SERVERS;
-    }
-    return await cached(
-      `streams:${animeId}:${safeEpisode}`,
-      () => allServerStreams(animeId, safeEpisode, servers),
-      300000
-    );
+    return out;
   } catch (error) {
-    console.error(`[AnimeDekho] ${error && error.message ? error.message : error}`);
+    console.error('[' + AD_NAME + '] ' + (error && error.message || error));
     return [];
   }
 }
 
-function providerForSite(name, url) {
-  return {
-    async getStreams(...args) {
-      const streams = await getStreams(...args);
-      return streams.map((stream) => ({
-        ...stream,
-        name: `${name} | ${stream.name}`,
-        title: `${stream.title} | ${name}`,
-        sourceSite: url
-      }));
-    }
-  };
-}
-
-module.exports = providerForSite("AnimeDekho", "https://animedekho.app/");
+module.exports = { getStreams };
 globalThis.getStreams = getStreams;
-
 
 // --- Morrow: Hindi audio label (shared snippet, keep identical across providers) ---
 // Puts "(Hindi)" at the front of every stream whose name/title/language says it carries

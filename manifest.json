@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.11.2",
+  "version": "1.12.0",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -568,6 +568,28 @@
         "hi"
       ],
       "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animedekho",
+      "name": "AnimeDekho",
+      "description": "Hindi-dub anime series and movies from animedekho.tv (Abyss/HydraX, Vidstream multi-audio HLS, StreamRuby, Vidmoly, GDFlix/HubCloud direct files)",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime",
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/animedekho.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4",
+        "mkv"
+      ],
+      "contentLanguage": [
+        "hi"
+      ]
     }
   ]
 }
