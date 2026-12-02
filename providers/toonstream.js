@@ -7,116 +7,6 @@
 // VidMoly, Blakite (rumble CDN MP4/HLS), Ravok/MyStream, UPNS (cloudy.upns.one -> real host).
 // Not resolvable to media without a browser: Abyss (custom encrypted byte transport), strmup.to
 // (ad-click/cookie gate), turbonewvid (host down) - those servers are skipped.
-// --- Morrow: fast requests (shared snippet, keep identical across providers) ---
-// TMDB and AniList lookups made through fetch() in this file go through this wrapper:
-// - answers are cached per request for 30 min (later episodes and other titles of the show reuse them);
-// - TMDB: 4 s cap, and a parallel attempt on api.tmdb.org after 1.5 s (api.themoviedb.org can stall 10 s+);
-// - AniList: 3.5 s cap and one retry (started after 1.5 s if the first has not answered).
-// Every other request keeps its options, but its own timeoutMs (the runtime only applies its fixed
-// ~5.5 s limit) and an abort signal are enforced here: a request past its timeoutMs answers like a
-// runtime timeout (status 0), an aborted one rejects.
-var fetch = (function (base) {
-  if (typeof base !== "function" || base.__morrowMeta) return base;
-  var cache = {};
-  var TTL = 30 * 60 * 1000;
-  function capped(make, ms) {
-    var timer;
-    return Promise.race([
-      Promise.resolve().then(make),
-      new Promise(function (_, reject) { timer = setTimeout(function () { reject(new Error("metadata request timeout")); }, ms); })
-    ]).then(function (r) { clearTimeout(timer); return r; }, function (e) { clearTimeout(timer); throw e; });
-  }
-  // Start each attempt at its delay (or as soon as the previous one failed); first final answer wins.
-  function firstAnswer(attempts) {
-    return new Promise(function (resolve, reject) {
-      var done = false, started = 0, failed = 0, lastError = null, timers = [];
-      function start(i) {
-        if (done || attempts[i].started) return;
-        attempts[i].started = true;
-        started++;
-        attempts[i].run().then(function (answer) {
-          if (done) return;
-          if (answer.final || failed + 1 === attempts.length) { done = true; timers.forEach(clearTimeout); resolve(answer); return; }
-          lastError = answer; failed++; next();
-        }, function (e) {
-          if (done) return;
-          lastError = e; failed++;
-          if (failed === attempts.length) { done = true; timers.forEach(clearTimeout); if (lastError && lastError.status != null) resolve(lastError); else reject(e); return; }
-          next();
-        });
-      }
-      function next() { for (var i = 0; i < attempts.length; i++) if (!attempts[i].started) { start(i); return; } }
-      attempts.forEach(function (a, i) { timers.push(setTimeout(function () { start(i); }, a.delay)); });
-    });
-  }
-  function snapshot(r, rateLimitFinal) {
-    return r.text().then(function (body) {
-      var type = (r.headers && r.headers.get && r.headers.get("content-type")) || "application/json";
-      // 2xx and definite client answers (404 etc.) are final; stalls (0), 5xx (and 429 for TMDB) let the other attempt win.
-      return { status: r.status, body: body, type: type, url: r.url, final: r.status >= 200 && r.status < 500 && (r.status !== 429 || !!rateLimitFinal) };
-    });
-  }
-  function respond(s) {
-    return {
-      ok: s.status >= 200 && s.status < 300, status: s.status, statusText: "", url: s.url, redirected: false,
-      headers: { get: function (name) { return /^content-type$/i.test(name) ? s.type : null; }, has: function (name) { return /^content-type$/i.test(name); } },
-      text: function () { return Promise.resolve(s.body); },
-      json: function () { return Promise.resolve().then(function () { return JSON.parse(s.body); }); },
-      clone: function () { return respond(s); }
-    };
-  }
-  function bounded(input, options) {
-    var ms = options && Number(options.timeoutMs);
-    var signal = options && options.signal;
-    var canAbort = signal && typeof signal.addEventListener === "function";
-    if (!(ms > 0 && ms < 5500) && !canAbort) return base(input, options);
-    return new Promise(function (resolve, reject) {
-      var done = false, timer;
-      function end(fn, v) { if (done) return; done = true; if (timer) clearTimeout(timer); fn(v); }
-      if (ms > 0 && ms < 5500) timer = setTimeout(function () { end(resolve, respond({ status: 0, body: "", type: "", url: String(input && input.url || input) })); }, ms);
-      if (canAbort) {
-        if (signal.aborted) { end(reject, new Error("The operation was aborted")); return; }
-        signal.addEventListener("abort", function () { end(reject, new Error("The operation was aborted")); });
-      }
-      base(input, options).then(function (r) { end(resolve, r); }, function (e) { end(reject, e); });
-    });
-  }
-  function wrapped(input, options) {
-    var url = typeof input === "string" ? input : input && input.url ? input.url : String(input);
-    var tmdb = /^https:\/\/api\.(?:themoviedb|tmdb)\.org\/3\//i.test(url);
-    var anilist = /^https:\/\/graphql\.anilist\.co\/?(?:[?#]|$)/i.test(url);
-    if (!tmdb && !anilist) return bounded(input, options);
-    var opts = {};
-    for (var k in options || {}) if (k !== "signal") opts[k] = options[k];
-    opts.timeoutMs = 4000;
-    var body = typeof opts.body === "string" ? opts.body : "";
-    var key = String(opts.method || "GET").toUpperCase() + " " + url.replace(/^https:\/\/api\.tmdb\.org\//i, "https://api.themoviedb.org/") + " " + body;
-    var hit = cache[key];
-    if (hit && Date.now() - hit.at < TTL) return hit.value.then(respond);
-    var attempts;
-    if (tmdb) {
-      var main = url.replace(/^https:\/\/api\.tmdb\.org\//i, "https://api.themoviedb.org/");
-      var alt = main.replace(/^https:\/\/api\.themoviedb\.org\//i, "https://api.tmdb.org/");
-      attempts = [
-        { delay: 0, run: function () { return capped(function () { return base(main, opts); }, 4000).then(snapshot); } },
-        { delay: 1500, run: function () { return capped(function () { return base(alt, opts); }, 4000).then(snapshot); } }
-      ];
-    } else {
-      // A 429 from AniList (30 requests/min) is final: retrying would only spend more of the limit.
-      // AniList sometimes takes 8 s to answer one request while a repeat answers in 0.4 s: the retry starts at 1.5 s.
-      var once = function () { return capped(function () { return base(url, opts); }, 3500).then(function (r) { return snapshot(r, true); }); };
-      attempts = [{ delay: 0, run: once }, { delay: 1500, run: once }];
-    }
-    var value = firstAnswer(attempts);
-    cache[key] = { at: Date.now(), value: value };
-    value.then(function (s) { if (!(s.status >= 200 && s.status < 300)) delete cache[key]; }, function () { delete cache[key]; });
-    return value.then(respond);
-  }
-  wrapped.__morrowMeta = true;
-  return wrapped;
-})(globalThis.fetch);
-// --- end Morrow: fast requests ---
-
 const TS_SITE = 'https://toonstream.us';
 const TS_OPEN = 'https://tooniboy.xyz';
 const TS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -126,31 +16,10 @@ async function tsFetch(url, options, ms) {
   let timer;
   try {
     return await Promise.race([
-      fetch(url, Object.assign({ timeoutMs: ms || 4000 }, options || {})),
-      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms || 4000); })
+      fetch(url, Object.assign({ timeoutMs: ms || 10000 }, options || {})),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms || 10000); })
     ]);
   } finally { if (timer) clearTimeout(timer); }
-}
-// Speed (2026-12): per-session cache (catalog rows, season pages) and hedged page requests.
-const TS_CACHE = {};
-function tsCached(key, make) {
-  const hit = TS_CACHE[key];
-  if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.value;
-  const value = Promise.resolve().then(make);
-  TS_CACHE[key] = { at: Date.now(), value };
-  value.then(v => { if (v == null || (Array.isArray(v) && !v.length)) delete TS_CACHE[key]; }, () => { delete TS_CACHE[key]; });
-  return value;
-}
-// GET a page; a second connection starts after 1 s if the first has not answered (the site's
-// first connection sometimes hangs for 6 s+). Resolves with {ok, url, text} of the first answer.
-function tsPage(url, headers) {
-  return new Promise(resolve => {
-    let left = 2, done = false, timer;
-    const finish = v => { if (done) return; if ((v && v.ok) || --left === 0) { done = true; clearTimeout(timer); resolve(v || { ok: false }); } };
-    const run = () => tsFetch(url, { headers }, 3500).then(async r => ({ ok: r.ok, url: r.url || url, text: r.ok ? await r.text() : '' })).then(finish, () => finish(null));
-    run();
-    timer = setTimeout(run, 1000);
-  });
 }
 function tsHeaders(referer, extra) {
   const h = { 'User-Agent': TS_UA };
@@ -182,11 +51,11 @@ function tsTitleOk(title, target) {
 async function tsMediaOk(url, headers) {
   try {
     if (/\.mp4(?:[?#]|$)/i.test(url)) {
-      const r = await tsFetch(url, { headers: Object.assign({ Range: 'bytes=0-1' }, headers) }, 3000);
+      const r = await tsFetch(url, { headers: Object.assign({ Range: 'bytes=0-1' }, headers) }, 8000);
       if (!(r.status === 200 || r.status === 206) || !/^video\/|octet-stream/i.test(r.headers.get('content-type') || '')) return null;
       return { url, type: 'mp4', quality: 'Auto' };
     }
-    const r = await tsFetch(url, { headers }, 3000);
+    const r = await tsFetch(url, { headers }, 5000);
     if (!r.ok) return null;
     const body = (await r.text()).trim();
     if (!body.startsWith('#EXTM3U')) return null;
@@ -194,7 +63,7 @@ async function tsMediaOk(url, headers) {
     const heights = [...body.matchAll(/RESOLUTION=\d+x(\d+)/g)].map(m => Number(m[1]));
     const first = (body.split(/\r?\n/).find(l => l && !l.startsWith('#')) || '').trim();
     if (/#EXT-X-STREAM-INF/.test(body) && first) {
-      const v = await tsFetch(new URL(first, base).href, { headers }, 3000);
+      const v = await tsFetch(new URL(first, base).href, { headers }, 8000);
       if (!v.ok || !(await v.text()).trim().startsWith('#EXTM3U')) return null;
     }
     return { url, type: 'm3u8', quality: heights.length ? Math.max(...heights) + 'p' : 'Auto' };
@@ -299,13 +168,12 @@ async function tsMyStream(html, actual, target, label) {
   const headers = tsHeaders(actual);
   const media = await tsMediaOk(url, headers);
   if (!media) return [];
-  // Subtitle tracks are checked in parallel (2 s each); a track that is not back in time is left out.
-  const subtitles = (await Promise.all((config.tracks || []).map(async t => {
-    if (!/captions|subtitles/i.test(t.kind || '') || !t.file) return null;
-    const su = tsAbs(t.file, actual); if (!su) return null;
-    try { const s = await tsFetch(su, { headers }, 2000); if (s.ok && (await s.text()).trimStart().startsWith('WEBVTT')) return { url: su, name: t.label || 'Subtitles', language: TS_LANG[String(t.label || t.language || '').toLowerCase()] || 'und', format: 'vtt', headers }; } catch (_) {}
-    return null;
-  }))).filter(Boolean);
+  const subtitles = [];
+  for (const t of config.tracks || []) {
+    if (!/captions|subtitles/i.test(t.kind || '') || !t.file) continue;
+    const su = tsAbs(t.file, actual); if (!su) continue;
+    try { const s = await tsFetch(su, { headers }, 6000); if (s.ok && (await s.text()).trimStart().startsWith('WEBVTT')) subtitles.push({ url: su, name: t.label || 'Subtitles', language: TS_LANG[String(t.label || t.language || '').toLowerCase()] || 'und', format: 'vtt', headers }); } catch (_) {}
+  }
   return [Object.assign(media, { label, headers, subtitles })];
 }
 
@@ -391,7 +259,7 @@ async function tsTarget(tmdbId, mediaType, season, episode) {
   const id = String(tmdbId || '').replace(/^tmdb:/, '');
   if (/^\d+$/.test(id)) {
     try {
-      const r = await tsFetch('https://api.themoviedb.org/3/' + (isMovie ? 'movie' : 'tv') + '/' + id + '?api_key=' + key, { headers: { Accept: 'application/json' } }, 4500);
+      const r = await tsFetch('https://api.themoviedb.org/3/' + (isMovie ? 'movie' : 'tv') + '/' + id + '?api_key=' + key, { headers: { Accept: 'application/json' } }, 8000);
       if (r.ok) { const j = await r.json(); for (const t of [j.name, j.title, j.original_name, j.original_title]) if (t) titles.push(t); }
     } catch (_) {}
   }
@@ -405,18 +273,14 @@ async function tsTarget(tmdbId, mediaType, season, episode) {
   };
 }
 
-function tsCatalog(target) {
-  return tsCached('catalog:' + target.tv + ':' + target.titles.join('|'), () => tsCatalogNow(target));
-}
-async function tsCatalogNow(target) {
+async function tsCatalog(target) {
   const wanted = new Set(target.titles.map(tsNorm));
   const rows = [];
-  const answers = target.titles.slice(0, 3).map(q => tsPage(TS_SITE + '/search/all?q=' + encodeURIComponent(q), tsHeaders(TS_SITE + '/', { Accept: 'application/json' })));
-  for (const pending of answers) {
+  for (const q of target.titles.slice(0, 3)) {
     try {
-      const r = await pending;
+      const r = await tsFetch(TS_SITE + '/search/all?q=' + encodeURIComponent(q), { headers: tsHeaders(TS_SITE + '/', { Accept: 'application/json' }) });
       if (!r.ok) continue;
-      const j = JSON.parse(r.text);
+      const j = await r.json();
       for (const row of j.data || []) {
         if (!row || !row.url || rows.some(x => x.url === row.url)) continue;
         if ((row.type === 'movie') !== !target.tv) continue;
@@ -432,22 +296,21 @@ async function tsCatalogNow(target) {
 
 async function tsEpisodeUrl(row, target) {
   if (!target.tv) return TS_OPEN + row.url.replace(/\/?$/, '/');
-  const seasonUrl = TS_SITE + row.url.replace(/\/$/, '') + '/season/' + target.season;
-  const r = await tsCached('season:' + seasonUrl, () => tsPage(seasonUrl, tsHeaders(TS_SITE + row.url)).then(p => p.ok ? p : null));
-  if (!r || !r.ok) return null;
-  const html = r.text;
+  const r = await tsFetch(TS_SITE + row.url.replace(/\/$/, '') + '/season/' + target.season, { headers: tsHeaders(TS_SITE + row.url) });
+  if (!r.ok) return null;
+  const html = await r.text();
   for (const m of html.matchAll(/href="(\/episode\/[a-z0-9-]+-(\d+)x(\d+)\/?)"/gi)) {
     if (Number(m[2]) === target.season && Number(m[3]) === target.episode) return TS_OPEN + m[1];
   }
   return null;
 }
 
-async function tsShow(row, target, deadlineAt) {
+async function tsShow(row, target) {
   const epUrl = await tsEpisodeUrl(row, target);
   if (!epUrl) return [];
-  const r = await tsPage(epUrl, tsHeaders(TS_OPEN + '/'));
+  const r = await tsFetch(epUrl, { headers: tsHeaders(TS_OPEN + '/') });
   if (!r.ok || !/tooniboy|toonstream/.test(new URL(r.url || epUrl).hostname)) return [];
-  const html = r.text;
+  const html = await r.text();
   const pageTitle = tsText((html.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '');
   if (target.tv) { const m = pageTitle.match(/(\d+)x(\d+)/); if (!m || Number(m[1]) !== target.season || Number(m[2]) !== target.episode) return []; }
   const audio = tsText((html.match(/class="btn rtg active">([\s\S]*?)<\/span>/) || [])[1] || '') || 'Multi Audio';
@@ -458,17 +321,16 @@ async function tsShow(row, target, deadlineAt) {
     if (url && !/a-ads|googletag|doubleclick/i.test(url) && !embeds.includes(url)) embeds.push(url);
   }
   const counts = {};
-  // All servers resolve in parallel; at the provider's soft deadline the ones that answered are
-  // returned (with none ready yet, wait up to 3 s more), so one stalled host cannot hold the list.
-  const resolved = embeds.map(() => []);
-  const all = Promise.all(embeds.map((url, i) => {
+  const resolved = await Promise.all(embeds.map(url => {
     const name = tsServerName(url); counts[name] = (counts[name] || 0) + 1;
     const label = name + (counts[name] > 1 ? ' ' + counts[name] : '');
-    return tsResolve(url, target, label, epUrl, 0).catch(() => []).then(list => { resolved[i] = list; });
+    // Bound each server so one stalled host cannot hold the whole result set.
+    let timer;
+    return Promise.race([
+      tsResolve(url, target, label, epUrl, 0).catch(() => []),
+      new Promise(resolve => { timer = setTimeout(() => resolve([]), 10000); })
+    ]).finally(() => clearTimeout(timer));
   }));
-  const wait = ms => new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
-  await Promise.race([all, wait((deadlineAt || Date.now() + 4000) - Date.now())]);
-  if (!resolved.some(l => l.length)) await Promise.race([all, wait(3000)]);
   const showTitle = pageTitle.replace(/\s*-\s*Tooniboy.*$/i, '') || row.title;
   const lang = /hindi|multi/i.test(audio) ? 'hi' : 'und';
   const out = [];
@@ -485,18 +347,112 @@ async function tsShow(row, target, deadlineAt) {
 
 async function getStreams(tmdbId, mediaType, season, episode) {
   try {
-    const started = Date.now();
     const target = await tsTarget(tmdbId, mediaType, season, episode);
     if (!target || (target.tv && (!(target.season >= 0) || !(target.episode >= 1)))) return [];
     const rows = await tsCatalog(target);
     if (!rows.length) return [];
-    const deadlineAt = started + 4500;
-    return (await Promise.all(rows.slice(0, 2).map(row => tsShow(row, target, deadlineAt).catch(() => [])))).flat();
+    return (await Promise.all(rows.slice(0, 2).map(row => tsShow(row, target).catch(() => [])))).flat();
   } catch (_) { return []; }
 }
 
 globalThis.getStreams = getStreams;
 module.exports = { getStreams };
+
+// --- Morrow: anime movies (shared snippet, keep identical across providers) ---
+// The app calls anime adapters with mediaType "anime" and no season/episode for a film, and the media
+// context carries no AniList id, so adapters looked for a TV entry and found nothing. For such a request
+// (or mediaType "movie") the TMDB movie id is mapped to its AniList MOVIE entry (ani.zip, else an AniList
+// search by title + year), the context gets that AniList/MAL id as episode 1 of the entry, and the adapter
+// runs its movie route (then, if that finds nothing, its episode route for episode 1).
+(function () {
+  var cache = {};
+  function norm(s) { return String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim(); }
+  function capped(p, ms) {
+    var t;
+    return Promise.race([p, new Promise(function (r) { t = setTimeout(function () { r(null); }, ms); })]).then(function (v) { clearTimeout(t); return v; });
+  }
+  function getJson(url, opts, ms) {
+    return capped(Promise.resolve().then(function () { return fetch(url, Object.assign({ timeoutMs: ms }, opts || {})); })
+      .then(function (r) { return r && r.ok ? r.json() : null; }).catch(function () { return null; }), ms);
+  }
+  function aliases(ctx) {
+    var out = [ctx.animeTitle];
+    try { out = out.concat(JSON.parse(ctx.animeTitleAliases || "[]")); } catch (_) {}
+    return out.map(norm).filter(Boolean);
+  }
+  function overlaps(titles, names) {
+    return titles.some(function (t) {
+      var words = norm(t).split(" ").filter(function (w) { return w.length >= 4; });
+      return names.some(function (n) { return n === norm(t) || words.some(function (w) { return (" " + n + " ").indexOf(" " + w + " ") !== -1; }); });
+    });
+  }
+  function resolve(id, ctx) {
+    var key = String(id);
+    if (cache[key] && Date.now() - cache[key].at < 30 * 60 * 1000) return cache[key].value;
+    var names = aliases(ctx);
+    var value = getJson("https://api.ani.zip/mappings?themoviedb_id=" + encodeURIComponent(key), null, 4000).then(function (z) {
+      var m = z && z.mappings;
+      var titles = z && z.titles ? Object.keys(z.titles).map(function (k) { return z.titles[k]; }) : [];
+      if (m && String(m.type).toUpperCase() === "MOVIE" && Number(m.anilist_id) > 0 && (!names.length || overlaps(titles, names))) {
+        return { anilistId: Number(m.anilist_id), malId: Number(m.mal_id) || 0 };
+      }
+      // Fallback: AniList search for a MOVIE with this title (and the TMDB release year when known).
+      var key2 = typeof TMDB_API_KEY !== "undefined" ? TMDB_API_KEY : globalThis.TMDB_API_KEY;
+      return getJson("https://api.themoviedb.org/3/movie/" + encodeURIComponent(key) + "?api_key=" + key2, null, 4000).then(function (tm) {
+        var title = (tm && (tm.title || tm.original_title)) || ctx.animeTitle;
+        var year = tm && Number(String(tm.release_date || "").slice(0, 4));
+        if (!title) return null;
+        var q = "query($s:String){Page(perPage:10){media(search:$s,type:ANIME,format:MOVIE){id idMal startDate{year} title{romaji english} synonyms}}}";
+        return getJson("https://graphql.anilist.co", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ query: q, variables: { s: title } }) }, 5000).then(function (a) {
+          var list = (a && a.data && a.data.Page && a.data.Page.media) || [];
+          var want = names.concat([norm(title)]);
+          var hit = list.filter(function (x) {
+            var y = x.startDate && x.startDate.year;
+            var ts = [x.title && x.title.english, x.title && x.title.romaji].concat(x.synonyms || []);
+            return (!year || !y || Math.abs(y - year) <= 1) && ts.some(function (t) { return want.indexOf(norm(t)) !== -1; });
+          });
+          return hit.length === 1 ? { anilistId: hit[0].id, malId: hit[0].idMal || 0 } : null;
+        });
+      });
+    }).catch(function () { return null; });
+    cache[key] = { at: Date.now(), value: value };
+    return value;
+  }
+  function wrap(fn) {
+    if (typeof fn !== "function" || fn.__morrowMovie) return fn;
+    var wrapped = function (id, mediaType, season, episode) {
+      var self = this, args = arguments;
+      var g = typeof globalThis !== "undefined" ? globalThis : {};
+      var ctx = g.MORROW_MEDIA_CONTEXT || {};
+      var film = mediaType === "movie" ||
+        (mediaType === "anime" && season == null && episode == null && !ctx.animeSeason && !ctx.animeEpisode && !ctx.anilistId);
+      if (!film || !/^\d+$/.test(String(id).replace(/^tmdb:/, ""))) return fn.apply(self, args);
+      var tmdbId = String(id).replace(/^tmdb:/, "");
+      return resolve(tmdbId, ctx).then(function (entry) {
+        var movieCtx = Object.assign({}, ctx, { animeEpisode: "1", animeEpisodeNumbering: "anilist-entry", animeFormat: "MOVIE" });
+        if (entry) { movieCtx.anilistId = String(entry.anilistId); if (entry.malId) { movieCtx.animeMalId = String(entry.malId); movieCtx.animeEpisodeMalId = String(entry.malId); } }
+        var run = function (type) {
+          g.MORROW_MEDIA_CONTEXT = movieCtx;
+          return Promise.resolve().then(function () { return fn.call(self, tmdbId, type, 1, 1); })
+            .catch(function () { return []; });
+        };
+        var started = Date.now();
+        return run("movie").then(function (list) {
+          if (Array.isArray(list) && list.length) return list;
+          return Date.now() - started < 7000 && entry ? run("anime") : list;
+        });
+      });
+    };
+    wrapped.__morrowMovie = true;
+    return wrapped;
+  }
+  if (typeof module !== "undefined" && module.exports && typeof module.exports.getStreams === "function") {
+    module.exports.getStreams = wrap(module.exports.getStreams);
+  }
+  var gg = typeof globalThis !== "undefined" ? globalThis : null;
+  if (gg && typeof gg.getStreams === "function") gg.getStreams = wrap(gg.getStreams);
+})();
+// --- end Morrow: anime movies ---
 
 // --- Morrow: Hindi audio label (shared snippet, keep identical across providers) ---
 // Puts "(Hindi)" at the front of every stream whose name/title/language says it carries
@@ -536,29 +492,41 @@ module.exports = { getStreams };
   if (g && typeof g.getStreams === "function") g.getStreams = wrap(g.getStreams);
 })();
 
-// --- Morrow: quality labels (shared snippet, keep identical across providers) ---
-// Gives every stream a real quality label and puts the best first:
-// - HLS streams without a resolution label ("Auto", blank, "HD", or an odd one such as "800p") get the highest RESOLUTION of their
-//   master playlist (classified by width and height), read with the stream's own headers within 0.8 s;
-// - for one server, 480p/360p entries are dropped when that server also has 720p or better;
-// - streams are sorted highest quality first (equal quality keeps the provider's order).
+// --- Morrow: stream check (shared snippet, keep identical across providers) ---
+// Runs once on the finished list, after the provider's own work:
+// - opens each stream the way the player will, with its own headers (one request at a time per stream,
+//   at most 8 streams at once, one ~1.8 s budget for the whole list, no retries or hedged requests):
+//   files -> the first 1 KB by Range; HLS -> playlist -> best variant -> the first 1 KB of one segment;
+// - behaviorHints.morrowCheck = "ok" (media bytes read), "responds" (URL answered, media not confirmed in time)
+//   or "unknown" (not reached in time); behaviorHints.seekable = false only when known (a live/event playlist,
+//   or a file server that ignores byte ranges);
+// - drops a stream only on a definite failure: HTTP 4xx/5xx (not 416/429) or an HTML/JSON page instead of media;
+//   also previews/wrong videos: a finished playlist under 5 min (45 min for a film), or a film-request file under 200 MB;
+// - removes status emoji and "Working"/"Unverified" words from names and titles (the app shows its own badge);
+// - Hindi audio: name starts with "(Hindi)" ("(Hindi) Multi-Audio" when the stream carries several audio
+//   tracks including Hindi) and language is "hi".
 (function () {
-  function tier(w, h) {
-    w = Number(w) || 0; h = Number(h) || 0;
-    if (w >= 3000 || h >= 1800) return 2160;
-    if (w >= 1800 || h >= 1000) return 1080;
-    if (w >= 1200 || h >= 700) return 720;
-    if (w >= 800 || h >= 460) return 480;
-    if (w >= 560 || h >= 340) return 360;
-    return w || h ? 240 : 0;
+  var BUDGET = 1800, PARALLEL = 8;
+  var HINDI_RE = /\bhindi\b|\bhin\b|\[\s*hi\s*\]|\(\s*hi\s*\)|🇮🇳|हिन्दी|हिंदी/i;
+  var MULTI_RE = /multi[\s-]*audio|\[\s*multi\s*\]|dual[\s-]*audio/i;
+  // Only badges: status emoji, "[Working]"/"(Unverified)", or a "| Working" / "· Unverified" segment
+  // (a show title such as "Working!!" is left alone).
+  var EMOJI_RE = /\s*(?:✅|⚠️|⚠|❌|✔️|✔)️?\s*/g;
+  var WORD_RE = /\s*[\[(]\s*(?:working|unverified)\s*[\])]|\s*[|·•]\s*(?:working|unverified)\s*(?=$|[|·•])/gi;
+  function clean(s) {
+    var t = String(s || ""), c = t.replace(EMOJI_RE, " ").replace(WORD_RE, " ");
+    return c === t ? t : c.replace(/\s{2,}/g, " ").replace(/^\s*[|·•]\s*|\s*[|·•]\s*$/g, "").trim();
   }
-  function labelValue(q) {
-    var s = String(q || "").toLowerCase();
-    if (/2160|\b4k\b|uhd/.test(s)) return 2160;
-    var m = s.match(/(\d{3,4})\s*p/);
-    return m ? Number(m[1]) : 0;
+  function labelHindi(st) {
+    var text = String(st.name || "") + " " + String(st.title || "") + " " + String(st.description || "");
+    var lang = String(st.language || "").toLowerCase();
+    if (!(lang === "hi" || lang === "hin" || lang.indexOf("hindi") !== -1 || HINDI_RE.test(text))) return;
+    var rest = String(st.name || "").replace(/^([​‌‍﻿]*)\(Hindi\)\s*(?:Multi-Audio\s*(?:·\s*)?)?/, "$1");
+    var lead = (/^[​‌‍﻿]*/.exec(rest) || [""])[0];
+    rest = rest.slice(lead.length);
+    st.name = lead + (MULTI_RE.test(text) ? "(Hindi) Multi-Audio · " : "(Hindi) ") + rest;
+    st.language = "hi";
   }
-  function isHls(st) { return /m3u8|hls/i.test(String(st.type || "")) || /\.m3u8(?:[?#]|$)/i.test(String(st.url || "")); }
   function decodeXor(body, headers) {
     var key = headers && (headers["X-Morrow-Playlist-Xor"] || headers["x-morrow-playlist-xor"]);
     if (!key || /^\s*#EXTM3U/.test(body)) return body;
@@ -568,65 +536,131 @@ module.exports = { getStreams };
       return out;
     } catch (_) { return body; }
   }
-  function best(st, ms) {
+  function looksHls(st) {
+    return /m3u8|hls/i.test(String(st.type || "")) || /\.m3u8(?:[?#]|$)|\/m3u8\/|[?&]t\.m3u8/i.test(String(st.url || "")) ||
+      !!(st.headers && (st.headers["X-Morrow-Playlist-Xor"] || st.headers["x-morrow-playlist-xor"]));
+  }
+  // Judge by the bytes: some CDNs label real TS segments text/html or image/* (disguised .jpg/.html files).
+  function isPage(type, body) {
+    var head = String(body || "").slice(0, 64);
+    if (head) return /^\s*(?:<!doctype|<html|<head|<body|<\?xml|\{")/i.test(head);
+    return /text\/html|application\/json/i.test(type || "");
+  }
+  function failed(status) { return status >= 400 && status !== 416 && status !== 429; }
+  function get(url, headers, deadline, range) {
+    var ms = deadline - Date.now();
+    if (ms < 150) return Promise.resolve({ status: 0 });
+    var h = {};
+    for (var k in headers || {}) if (!/^x-morrow-/i.test(k)) h[k] = headers[k];
+    if (range) h.Range = range;
     var timer;
-    var cap = new Promise(function (resolve) { timer = setTimeout(function () { resolve(0); }, ms); });
-    var headers = {};
-    for (var k in st.headers || {}) if (!/^x-morrow-/i.test(k)) headers[k] = st.headers[k];
-    var read = Promise.resolve().then(function () { return fetch(st.url, { headers: headers, timeoutMs: ms }); })
-      .then(function (r) { return r && r.ok ? r.text() : ""; })
-      .then(function (body) {
-        body = decodeXor(body, st.headers);
-        var top = 0, re = /#EXT-X-STREAM-INF:[^\n]*?RESOLUTION=(\d+)x(\d+)/gi, m;
-        while ((m = re.exec(body))) top = Math.max(top, tier(m[1], m[2]));
-        return top;
-      }).catch(function () { return 0; });
-    return Promise.race([read, cap]).then(function (v) { clearTimeout(timer); return v; });
+    var cap = new Promise(function (r) { timer = setTimeout(function () { r({ status: 0 }); }, ms); });
+    var req = Promise.resolve().then(function () { return fetch(url, { headers: h, timeoutMs: ms }); }).then(function (r) {
+      if (!r || !r.status) return { status: 0 };
+      var hd = function (n) { return (r.headers && r.headers.get && r.headers.get(n)) || ""; };
+      return r.text().then(function (body) {
+        return { status: r.status, body: body || "", type: hd("content-type"), ranges: hd("content-range") || hd("accept-ranges"), url: r.url || url };
+      }, function () { return { status: r.status, body: "", type: hd("content-type"), ranges: "", url: r.url || url }; });
+    }).catch(function () { return { status: 0 }; });
+    return Promise.race([req, cap]).then(function (v) { clearTimeout(timer); return v; });
   }
-  function serverKey(st) {
-    return String(st.name || "").toLowerCase().replace(/\b(?:\d{3,4}p|4k|uhd|fhd|hd|sd|auto)\b/g, "").replace(/[^a-z0-9]+/g, " ").trim() + "|" + String(st.language || "");
+  function media(r, hints) {
+    if (!r.status) return "responds";
+    if (failed(r.status) || isPage(r.type, r.body)) return "dead";
+    if (r.status === 200 && hints && !/bytes/i.test(r.ranges)) hints.seekable = false;
+    return r.status === 416 ? "responds" : "ok";
   }
-  function improve(list, started) {
-    if (!Array.isArray(list) || !list.length) return list;
-    var ms = Math.max(300, Math.min(800, 4800 - (Date.now() - started)));
-    var probes = [];
-    list.forEach(function (st) {
-      if (!st || typeof st !== "object" || !st.url) return;
-      var have = labelValue(st.quality), standard = [240, 360, 480, 720, 1080, 1440, 2160].indexOf(have) !== -1;
-      // Probe unlabelled/low HLS, and odd labels such as "800p" (a 1920x800 picture is 1080p).
-      if ((have >= 720 && standard) || !isHls(st) || probes.length >= 8) return;
-      probes.push(best(st, ms).then(function (top) {
-        if (!top || top === have || (standard && top < have)) return;
-        var label = top + "p", old = String(st.quality || "");
-        st.quality = label;
-        var name = String(st.name || "");
-        if (old && name.indexOf(old) !== -1) st.name = name.replace(old, label);
-        else if (/\bauto\b/i.test(name)) st.name = name.replace(/\bauto\b/i, label);
-        else st.name = name + " · " + label;
-      }));
-    });
-    return Promise.all(probes).then(function () {
-      var bestPerServer = {};
-      list.forEach(function (st) { if (st && st.url) { var k = serverKey(st); bestPerServer[k] = Math.max(bestPerServer[k] || 0, labelValue(st.quality)); } });
-      var kept = list.filter(function (st) {
-        if (!st || !st.url) return true;
-        var v = labelValue(st.quality);
-        return !(v && v <= 480 && bestPerServer[serverKey(st)] >= 720);
+  function check(st, deadline) {
+    var headers = st.headers || {}, hints = {};
+    if (!looksHls(st)) {
+      return get(st.url, headers, deadline, "bytes=0-1023").then(function (r) {
+        if (!r.status) return { v: "unknown" };
+        var v = media(r, hints);
+        // A film request answered by an episode-sized file (under ~200 MB) is the wrong video.
+        var size = Number((/\/(\d+)\s*$/.exec(r.ranges || "") || [])[1]) || 0;
+        var ctx = (typeof globalThis !== "undefined" && globalThis.MORROW_MEDIA_CONTEXT) || {};
+        if (v === "ok" && ctx.animeFormat === "MOVIE" && size > 0 && size < 200000000) v = "dead";
+        return { v: v, hints: hints };
       });
-      return kept.map(function (st, i) { return { st: st, i: i, v: labelValue(st && st.quality) }; })
-        .sort(function (a, b) { return b.v - a.v || a.i - b.i; })
-        .map(function (x) { return x.st; });
+    }
+    function playlist(url, depth) {
+      return get(url, headers, deadline).then(function (r) {
+        if (!r.status) return { v: depth ? "responds" : "unknown" };
+        if (failed(r.status)) return { v: "dead" };
+        var body = decodeXor(r.body, headers), base = r.url || url;
+        // A 2xx answer that is not a playlist (an HTML page, or an encrypted blob only the site's own player reads).
+        if (!/^\s*#EXTM3U/.test(body)) {
+          // ...unless the "playlist" is really a media file (mislabelled type).
+          var head = String(r.body || "").slice(0, 16);
+          return { v: !depth && !isPage(r.type, r.body) && (/^G/.test(head) || head.indexOf("ftyp") !== -1 || /^\x1aE/.test(head) || /^video\//i.test(r.type)) ? "ok" : "dead" };
+        }
+        var lines = body.split(/\r?\n/).map(function (l) { return l.trim(); });
+        var best = null, bw = -1;
+        for (var i = 0; i < lines.length; i++) {
+          if (lines[i].indexOf("#EXT-X-STREAM-INF") !== 0) continue;
+          var b = Number((/BANDWIDTH=(\d+)/i.exec(lines[i]) || [])[1]) || 0;
+          for (var j = i + 1; j < lines.length; j++) if (lines[j] && lines[j][0] !== "#") { if (b > bw) { bw = b; best = lines[j]; } break; }
+        }
+        if (best) return depth < 2 ? playlist(new URL(best, base).href, depth + 1) : { v: "responds" };
+        var segs = lines.filter(function (l) { return l && l[0] !== "#"; });
+        if (!segs.length) return { v: "dead" };
+        if (!/#EXT-X-ENDLIST/i.test(body)) hints.seekable = false;
+        // Previews and partial uploads: a finished playlist far shorter than an episode (5 min) or a film (45 min).
+        var total = 0, ctx = (typeof globalThis !== "undefined" && globalThis.MORROW_MEDIA_CONTEXT) || {};
+        body.replace(/#EXTINF:\s*([\d.]+)/g, function (_, d) { total += Number(d) || 0; return _; });
+        if (/#EXT-X-ENDLIST/i.test(body) && total > 0 && total < (ctx.animeFormat === "MOVIE" ? 2700 : 300)) return { v: "dead" };
+        return get(new URL(segs[Math.min(1, segs.length - 1)], base).href, headers, deadline, "bytes=0-1023").then(function (s) {
+          var v = media(s, null);
+          return { v: v, hints: hints };
+        });
+      });
+    }
+    return playlist(st.url, 0);
+  }
+  function verify(list, started) {
+    if (!Array.isArray(list)) return list;
+    list.forEach(function (st) {
+      if (!st || typeof st !== "object") return;
+      st.name = clean(st.name); if (st.title) st.title = clean(st.title);
+      labelHindi(st);
+    });
+    if (!list.length) return list;
+    // Never push a slow provider past the app's 15 s limit: the check ends by ~11.5 s after the call started.
+    var deadline = Math.min(Date.now() + BUDGET, (started || Date.now()) + 11500), next = 0, results = new Array(list.length);
+    function worker() {
+      if (next >= list.length) return Promise.resolve();
+      var i = next++, st = list[i];
+      if (!st || typeof st !== "object" || !/^https?:\/\//i.test(String(st.url || "")) || Date.now() > deadline - 200) {
+        results[i] = { v: "unknown" };
+        return worker();
+      }
+      return check(st, deadline).catch(function () { return { v: "unknown" }; }).then(function (r) { results[i] = r; return worker(); });
+    }
+    var workers = [];
+    for (var w = 0; w < Math.min(PARALLEL, list.length); w++) workers.push(worker());
+    return Promise.all(workers).then(function () {
+      return list.filter(function (st, i) {
+        var r = results[i] || { v: "unknown" };
+        if (r.v === "dead") return false;
+        if (st && typeof st === "object") {
+          var bh = st.behaviorHints && typeof st.behaviorHints === "object" ? st.behaviorHints : {};
+          bh.morrowCheck = r.v;
+          if (r.hints && r.hints.seekable === false) bh.seekable = false;
+          st.behaviorHints = bh;
+        }
+        return true;
+      });
     });
   }
   function wrap(fn) {
-    if (typeof fn !== "function" || fn.__morrowQuality) return fn;
+    if (typeof fn !== "function" || fn.__morrowCheck) return fn;
     var wrapped = function () {
       var started = Date.now();
       return Promise.resolve(fn.apply(this, arguments)).then(function (list) {
-        return Promise.resolve(improve(list, started)).catch(function () { return list; });
+        return Promise.resolve(verify(list, started)).catch(function () { return list; });
       });
     };
-    wrapped.__morrowQuality = true;
+    wrapped.__morrowCheck = true;
     if (fn.__morrowHindi) wrapped.__morrowHindi = true;
     return wrapped;
   }
@@ -636,4 +670,4 @@ module.exports = { getStreams };
   var g = typeof globalThis !== "undefined" ? globalThis : typeof global !== "undefined" ? global : null;
   if (g && typeof g.getStreams === "function") g.getStreams = wrap(g.getStreams);
 })();
-// --- end Morrow: quality labels ---
+// --- end Morrow: stream check ---
