@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -584,6 +584,47 @@
       "enabled": true,
       "formats": [
         "m3u8",
+        "mp4",
+        "mkv"
+      ],
+      "contentLanguage": [
+        "hi"
+      ]
+    },
+    {
+      "id": "animevilla",
+      "name": "AnimeVilla",
+      "description": "Hindi-dubbed anime & Doraemon movies from animevilla.org: HubCloud 10Gbps/Pixeldrain/FSL MKVs plus own multi-audio HLS; TMDB-season numbering with file-name episode check",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "animeEpisodeNumbering": "season-local",
+      "filename": "providers/animevilla.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4",
+        "mkv"
+      ],
+      "contentLanguage": [
+        "hi"
+      ]
+    },
+    {
+      "id": "animedubhindi",
+      "name": "AnimeDubHindi",
+      "description": "Official Hindi/multi-audio anime dubs from animedubhindi.link: HubCloud 10Gbps/Pixeldrain/FSL and GDFlix Instant MKVs with Hindi/Tamil/Telugu/English/Japanese audio; shortener/GDTot links skipped",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "animeEpisodeNumbering": "season-local",
+      "filename": "providers/animedubhindi.js",
+      "enabled": true,
+      "formats": [
         "mp4",
         "mkv"
       ],
