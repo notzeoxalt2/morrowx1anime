@@ -23,6 +23,116 @@
  * Every final URL is checked with a ranged request (or playlist fetch); dead links are dropped.
  */
 
+// --- Morrow: fast requests (shared snippet, keep identical across providers) ---
+// TMDB and AniList lookups made through fetch() in this file go through this wrapper:
+// - answers are cached per request for 30 min (later episodes and other titles of the show reuse them);
+// - TMDB: 4 s cap, and a parallel attempt on api.tmdb.org after 1.5 s (api.themoviedb.org can stall 10 s+);
+// - AniList: 3.5 s cap and one retry (started after 1.5 s if the first has not answered).
+// Every other request keeps its options, but its own timeoutMs (the runtime only applies its fixed
+// ~5.5 s limit) and an abort signal are enforced here: a request past its timeoutMs answers like a
+// runtime timeout (status 0), an aborted one rejects.
+var fetch = (function (base) {
+  if (typeof base !== "function" || base.__morrowMeta) return base;
+  var cache = {};
+  var TTL = 30 * 60 * 1000;
+  function capped(make, ms) {
+    var timer;
+    return Promise.race([
+      Promise.resolve().then(make),
+      new Promise(function (_, reject) { timer = setTimeout(function () { reject(new Error("metadata request timeout")); }, ms); })
+    ]).then(function (r) { clearTimeout(timer); return r; }, function (e) { clearTimeout(timer); throw e; });
+  }
+  // Start each attempt at its delay (or as soon as the previous one failed); first final answer wins.
+  function firstAnswer(attempts) {
+    return new Promise(function (resolve, reject) {
+      var done = false, started = 0, failed = 0, lastError = null, timers = [];
+      function start(i) {
+        if (done || attempts[i].started) return;
+        attempts[i].started = true;
+        started++;
+        attempts[i].run().then(function (answer) {
+          if (done) return;
+          if (answer.final || failed + 1 === attempts.length) { done = true; timers.forEach(clearTimeout); resolve(answer); return; }
+          lastError = answer; failed++; next();
+        }, function (e) {
+          if (done) return;
+          lastError = e; failed++;
+          if (failed === attempts.length) { done = true; timers.forEach(clearTimeout); if (lastError && lastError.status != null) resolve(lastError); else reject(e); return; }
+          next();
+        });
+      }
+      function next() { for (var i = 0; i < attempts.length; i++) if (!attempts[i].started) { start(i); return; } }
+      attempts.forEach(function (a, i) { timers.push(setTimeout(function () { start(i); }, a.delay)); });
+    });
+  }
+  function snapshot(r, rateLimitFinal) {
+    return r.text().then(function (body) {
+      var type = (r.headers && r.headers.get && r.headers.get("content-type")) || "application/json";
+      // 2xx and definite client answers (404 etc.) are final; stalls (0), 5xx (and 429 for TMDB) let the other attempt win.
+      return { status: r.status, body: body, type: type, url: r.url, final: r.status >= 200 && r.status < 500 && (r.status !== 429 || !!rateLimitFinal) };
+    });
+  }
+  function respond(s) {
+    return {
+      ok: s.status >= 200 && s.status < 300, status: s.status, statusText: "", url: s.url, redirected: false,
+      headers: { get: function (name) { return /^content-type$/i.test(name) ? s.type : null; }, has: function (name) { return /^content-type$/i.test(name); } },
+      text: function () { return Promise.resolve(s.body); },
+      json: function () { return Promise.resolve().then(function () { return JSON.parse(s.body); }); },
+      clone: function () { return respond(s); }
+    };
+  }
+  function bounded(input, options) {
+    var ms = options && Number(options.timeoutMs);
+    var signal = options && options.signal;
+    var canAbort = signal && typeof signal.addEventListener === "function";
+    if (!(ms > 0 && ms < 5500) && !canAbort) return base(input, options);
+    return new Promise(function (resolve, reject) {
+      var done = false, timer;
+      function end(fn, v) { if (done) return; done = true; if (timer) clearTimeout(timer); fn(v); }
+      if (ms > 0 && ms < 5500) timer = setTimeout(function () { end(resolve, respond({ status: 0, body: "", type: "", url: String(input && input.url || input) })); }, ms);
+      if (canAbort) {
+        if (signal.aborted) { end(reject, new Error("The operation was aborted")); return; }
+        signal.addEventListener("abort", function () { end(reject, new Error("The operation was aborted")); });
+      }
+      base(input, options).then(function (r) { end(resolve, r); }, function (e) { end(reject, e); });
+    });
+  }
+  function wrapped(input, options) {
+    var url = typeof input === "string" ? input : input && input.url ? input.url : String(input);
+    var tmdb = /^https:\/\/api\.(?:themoviedb|tmdb)\.org\/3\//i.test(url);
+    var anilist = /^https:\/\/graphql\.anilist\.co\/?(?:[?#]|$)/i.test(url);
+    if (!tmdb && !anilist) return bounded(input, options);
+    var opts = {};
+    for (var k in options || {}) if (k !== "signal") opts[k] = options[k];
+    opts.timeoutMs = 4000;
+    var body = typeof opts.body === "string" ? opts.body : "";
+    var key = String(opts.method || "GET").toUpperCase() + " " + url.replace(/^https:\/\/api\.tmdb\.org\//i, "https://api.themoviedb.org/") + " " + body;
+    var hit = cache[key];
+    if (hit && Date.now() - hit.at < TTL) return hit.value.then(respond);
+    var attempts;
+    if (tmdb) {
+      var main = url.replace(/^https:\/\/api\.tmdb\.org\//i, "https://api.themoviedb.org/");
+      var alt = main.replace(/^https:\/\/api\.themoviedb\.org\//i, "https://api.tmdb.org/");
+      attempts = [
+        { delay: 0, run: function () { return capped(function () { return base(main, opts); }, 4000).then(snapshot); } },
+        { delay: 1500, run: function () { return capped(function () { return base(alt, opts); }, 4000).then(snapshot); } }
+      ];
+    } else {
+      // A 429 from AniList (30 requests/min) is final: retrying would only spend more of the limit.
+      // AniList sometimes takes 8 s to answer one request while a repeat answers in 0.4 s: the retry starts at 1.5 s.
+      var once = function () { return capped(function () { return base(url, opts); }, 3500).then(function (r) { return snapshot(r, true); }); };
+      attempts = [{ delay: 0, run: once }, { delay: 1500, run: once }];
+    }
+    var value = firstAnswer(attempts);
+    cache[key] = { at: Date.now(), value: value };
+    value.then(function (s) { if (!(s.status >= 200 && s.status < 300)) delete cache[key]; }, function () { delete cache[key]; });
+    return value.then(respond);
+  }
+  wrapped.__morrowMeta = true;
+  return wrapped;
+})(globalThis.fetch);
+// --- end Morrow: fast requests ---
+
 const AD_NAME = 'AnimeDekho';
 const AD_BASE = 'https://animedekho.tv';
 const AD_API = AD_BASE + '/wp-json/dgt/v1/';
@@ -34,7 +144,7 @@ const AD_LANG_LABEL = { hi: 'Hindi', ta: 'Tamil', te: 'Telugu', en: 'English', j
 // ---------------------------------------------------------------- helpers
 
 async function adFetch(url, options) {
-  const opts = Object.assign({ timeoutMs: 10000 }, options || {});
+  const opts = Object.assign({ timeoutMs: 6000 }, options || {});
   opts.headers = Object.assign({ 'User-Agent': AD_UA }, opts.headers || {});
   let timer;
   try {
@@ -87,11 +197,11 @@ async function adProbeFile(url, headers) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       current = url;
-      let r = await adFetch(current, { headers: h, redirect: 'manual', timeoutMs: 9000 });
+      let r = await adFetch(current, { headers: h, redirect: 'manual', timeoutMs: 4000 });
       for (let hop = 0; hop < 4 && r.status >= 300 && r.status < 400; hop++) {
         const next = r.headers.get('location'); if (!next) break;
         current = new URL(next, current).href;
-        r = await adFetch(current, { headers: h, redirect: 'manual', timeoutMs: 9000 });
+        r = await adFetch(current, { headers: h, redirect: 'manual', timeoutMs: 4000 });
       }
       const type = (r.headers.get('content-type') || '').toLowerCase();
       if ((r.status === 206 || r.status === 200) && !/text\/html|application\/json/.test(type)) {
@@ -108,7 +218,7 @@ async function adProbeFile(url, headers) {
 async function adProbeHls(url, headers, depth) {
   depth = depth || 0; if (depth > 2) return false;
   try {
-    const r = await adFetch(url, { headers, timeoutMs: 10000 }); if (!r.ok) return false;
+    const r = await adFetch(url, { headers, timeoutMs: 4500 }); if (!r.ok) return false;
     const base = r.url || url, body = (await r.text()).trim();
     if (!body.startsWith('#EXTM3U')) return false;
     const lines = body.split(/\r?\n/).map(l => l.trim());
@@ -116,7 +226,7 @@ async function adProbeHls(url, headers, depth) {
     for (let i = 0; i < lines.length; i++) if (lines[i].startsWith('#EXT-X-STREAM-INF')) { const u = lines.slice(i + 1).find(l => l && !l.startsWith('#')); const res = /RESOLUTION=(\d+)x(\d+)/.exec(lines[i]); if (u) variants.push({ u, a: res ? res[1] * res[2] : 0 }); }
     if (variants.length) { variants.sort((a, b) => b.a - a.a); for (const v of variants.slice(0, 2)) if (await adProbeHls(new URL(v.u, base).href, headers, depth + 1)) return true; return false; }
     const seg = lines.find(l => l && !l.startsWith('#')); if (!seg) return false;
-    const s = await adFetch(new URL(seg, base).href, { headers: Object.assign({}, headers, { Range: 'bytes=0-1023' }), timeoutMs: 9000 });
+    const s = await adFetch(new URL(seg, base).href, { headers: Object.assign({}, headers, { Range: 'bytes=0-1023' }), timeoutMs: 4000 });
     return (s.ok || s.status === 206) && !/text\/html|application\/json/i.test(s.headers.get('content-type') || '');
   } catch (_) { return false; }
 }
@@ -223,7 +333,7 @@ async function adMyStream(url, ctx) {
   const subtitles = [];
   await Promise.all((config.tracks || []).filter(t => t && t.kind === 'captions' && t.file).map(async t => {
     const su = adAbs(t.file, actual); if (!su) return;
-    try { const sr = await adFetch(su, { headers, timeoutMs: 8000 }); const body = sr.ok ? await sr.text() : ''; if (/^\s*(?:WEBVTT|\d+\s*\r?\n\s*\d{1,2}:\d{2})/.test(body) && body.includes('-->')) subtitles.push({ url: su, label: t.label || 'Subtitles', lang: AD_LANG[String(t.language || t.label || '').toLowerCase()] || 'und', headers }); } catch (_) { }
+    try { const sr = await adFetch(su, { headers, timeoutMs: 2000 }); const body = sr.ok ? await sr.text() : ''; if (/^\s*(?:WEBVTT|\d+\s*\r?\n\s*\d{1,2}:\d{2})/.test(body) && body.includes('-->')) subtitles.push({ url: su, label: t.label || 'Subtitles', lang: AD_LANG[String(t.language || t.label || '').toLowerCase()] || 'und', headers }); } catch (_) { }
   }));
   return [{ url: master, type: 'm3u8', quality: adMasterQuality(body), headers, subtitles, tracks: adAudioTracks(body), fileTitle: config.title || '' }];
 }
@@ -331,7 +441,7 @@ async function adBlakite(url, ctx) {
 // ---------------------------------------------------------------- VidSrc (GDFlix) / OPlayer (HubCloud) link services
 function adPixeldrain(u) { const m = String(u || '').match(/pixeldrain\.[a-z]+\/(?:u|api\/file)\/([A-Za-z0-9]+)/); return m ? 'https://pixeldrain.dev/api/file/' + m[1] : null; }
 async function adLinkService(url, kind) {
-  const data = await adJson(url + (url.includes('?') ? '&' : '?') + 'fetch=1', { headers: { Referer: url }, timeoutMs: 20000 });
+  const data = await adJson(url + (url.includes('?') ? '&' : '?') + 'fetch=1', { headers: { Referer: url }, timeoutMs: 8000 });
   const cands = [];
   if (kind === 'gdflix') {
     const r = data.results || {};
@@ -386,18 +496,46 @@ async function adResolveSource(src, ctx) {
   return adResolveHost(url, ctx);
 }
 
+// ---------------------------------------------------------------- speed helpers
+// Per-session cache (TMDB info, catalog entry, episode list), so later episodes skip the lookups.
+const AD_CACHE = {};
+const AD_TTL = 30 * 60 * 1000;
+function adCached(key, make) {
+  const hit = AD_CACHE[key];
+  if (hit && Date.now() - hit.at < AD_TTL) return hit.value;
+  const value = Promise.resolve().then(make);
+  AD_CACHE[key] = { at: Date.now(), value };
+  value.then(v => { if (v == null) delete AD_CACHE[key]; }, () => { delete AD_CACHE[key]; });
+  return value;
+}
+// The site's WordPress API sometimes leaves one request hanging for 10 s+ while a repeat answers in
+// 0.4 s: start another attempt at each delay, first success wins.
+function adHedge(make, delays, capMs) {
+  return new Promise((resolve, reject) => {
+    let done = false, left = delays.length;
+    const timers = [];
+    const end = (ok, v) => { if (done) return; done = true; timers.forEach(clearTimeout); ok ? resolve(v) : reject(v); };
+    delays.forEach(d => timers.push(setTimeout(() => {
+      Promise.resolve().then(make).then(v => end(true, v), e => { if (--left === 0) end(false, e); });
+    }, d)));
+    timers.push(setTimeout(() => end(false, new Error('timeout')), capMs));
+  });
+}
+
 // ---------------------------------------------------------------- catalog
 async function adTarget(tmdbId, mediaType, season, episode) {
   const ctx = globalThis.MORROW_MEDIA_CONTEXT || {};
   const key = globalThis.TMDB_API_KEY || AD_TMDB_KEY;
   let isMovie = mediaType === 'movie';
-  let info = null;
-  try { info = await adJson('https://api.themoviedb.org/3/' + (isMovie ? 'movie' : 'tv') + '/' + tmdbId + '?api_key=' + key); } catch (_) { }
-  if (!info && mediaType === 'anime') { try { info = await adJson('https://api.themoviedb.org/3/movie/' + tmdbId + '?api_key=' + key); isMovie = !!info; } catch (_) { } }
+  const tmdb = kind => adCached('tmdb:' + kind + ':' + tmdbId, () => adJson('https://api.themoviedb.org/3/' + kind + '/' + tmdbId + '?api_key=' + key, { timeoutMs: 5000 }).catch(() => null));
+  let info = await tmdb(isMovie ? 'movie' : 'tv');
+  if (!info && mediaType === 'anime') { info = await tmdb('movie'); isMovie = !!info; }
   const titles = [];
   const add = t => { if (t && !titles.some(x => adNorm(x) === adNorm(t))) titles.push(String(t)); };
   if (info) { add(info.name || info.title); add(info.original_name || info.original_title); }
-  if (mediaType === 'anime') { add(ctx.animeTitle); for (const a of ctx.animeTitleAliases || []) add(a); }
+  let aliases = ctx.animeTitleAliases || [];
+  if (typeof aliases === 'string') { try { aliases = JSON.parse(aliases); } catch (_) { aliases = []; } }
+  if (mediaType === 'anime') { add(ctx.animeTitle); for (const a of Array.isArray(aliases) ? aliases : []) add(a); }
   if (!titles.length) return null;
   const date = info && (info.first_air_date || info.release_date) || '';
   const useAnime = mediaType === 'anime' && ctx.animeSeason != null;
@@ -407,10 +545,14 @@ async function adTarget(tmdbId, mediaType, season, episode) {
     episode: isMovie ? 0 : Number(useAnime ? (ctx.animeSeasonEpisode || episode) : episode) || 1
   };
 }
-async function adFindEntry(target) {
+function adFindEntry(target) {
+  // Cached per show (the entry page itself is only needed to pin the match).
+  return adCached('entry:' + (target.tv ? 'tv:' : 'movie:') + target.tmdbId, () => adFindEntryNow(target).then(e => e ? Object.assign({}, e, { pageHtml: '' }) : null));
+}
+async function adFindEntryNow(target) {
   const type = target.tv ? 'series' : 'movie', pool = [];
   const queries = target.titles.slice(0, 3);
-  const results = await Promise.all(queries.map(q => adJson(AD_API + 'suggest?q=' + encodeURIComponent(q)).then(j => j.items || []).catch(() => [])));
+  const results = await Promise.all(queries.map(q => adHedge(() => adJson(AD_API + 'suggest?q=' + encodeURIComponent(q), { timeoutMs: 5500 }), [0, 1800, 3600], 6000).then(j => j.items || []).catch(() => [])));
   for (const list of results) for (const it of list) if (it && it.type === type && it.id && !pool.some(p => p.id === it.id)) pool.push(it);
   if (!pool.length) return null;
   // Pin by the TMDB link on the entry page.
@@ -428,17 +570,20 @@ async function adFindEntry(target) {
 // ---------------------------------------------------------------- main
 async function getStreams(tmdbId, mediaType = 'tv', season = 1, episode = 1) {
   try {
+    const started = Date.now();
     let target = await adTarget(tmdbId, mediaType, season, episode); if (!target) return [];
     let entry = await adFindEntry(target);
-    // "anime" ids can be TMDB movies; a tv lookup that finds nothing here gets one movie retry.
-    if (!entry && mediaType === 'anime' && target.tv) {
+    // "anime" ids can be TMDB movies; a tv lookup that finds nothing here gets one movie retry
+    // (not for an episode request: the same number as a TMDB movie id is an unrelated film).
+    const episodeRequest = (globalThis.MORROW_MEDIA_CONTEXT || {}).animeSeason != null && episode != null;
+    if (!entry && mediaType === 'anime' && target.tv && !episodeRequest) {
       const movie = await adTarget(tmdbId, 'movie', 0, 0);
       if (movie) { const hit = await adFindEntry(movie); if (hit) { target = movie; entry = hit; } }
     }
     if (!entry) { console.log('[' + AD_NAME + '] no catalog match for ' + target.titles[0]); return []; }
     let episodeId = 0, pageUrl = entry.url, epName = '';
     if (target.tv) {
-      const eps = await adJson(AD_API + 'episodes?series=' + entry.id + '&season=' + target.season);
+      const eps = await adCached('eps:' + entry.id + ':' + target.season, () => adHedge(() => adJson(AD_API + 'episodes?series=' + entry.id + '&season=' + target.season, { timeoutMs: 5500 }), [0, 2000], 6000));
       const ep = (eps.episodes || []).find(e => !e.special && Number(e.episode) === target.episode);
       if (!ep) { console.log('[' + AD_NAME + '] S' + target.season + 'E' + target.episode + ' not listed'); return []; }
       episodeId = ep.id; pageUrl = ep.url || pageUrl; epName = ep.name || '';
@@ -456,7 +601,17 @@ async function getStreams(tmdbId, mediaType = 'tv', season = 1, episode = 1) {
     // Only servers the site itself shows; download-only rows reuse the same tokens as OPlayer/VidSrc.
     const seen = {}, sources = (watch.sources || []).filter(s => s && s.show_embed && s.embed && !seen[s.embed] && (seen[s.embed] = 1));
     sources.sort((a, b) => (a.rank_embed ?? 999) - (b.rank_embed ?? 999));
-    const resolved = await Promise.all(sources.map(s => adResolveSource(s, ctx).then(list => list.map(r => ({ r, s }))).catch(() => [])));
+    // Resolve every server in parallel; past the soft deadline return what is verified so far
+    // (a slow mirror would otherwise hold back the whole list).
+    const done = sources.map(() => null);
+    const all = Promise.all(sources.map((s, i) => adResolveSource(s, ctx).then(list => { done[i] = list.map(r => ({ r, s })); }).catch(() => { done[i] = []; })));
+    const softMs = Math.max(1500, 5000 - (Date.now() - started));
+    let softTimer;
+    await Promise.race([all, new Promise(resolve => { softTimer = setTimeout(resolve, softMs); })]);
+    clearTimeout(softTimer);
+    // Nothing yet: give the slow ones a little longer instead of returning empty.
+    if (!done.some(d => d && d.length)) await Promise.race([all, new Promise(resolve => setTimeout(resolve, 3000))]);
+    const resolved = done.filter(Boolean);
     const label = target.tv ? target.titles[0] + ' · S' + target.season + ' E' + target.episode : target.titles[0] + (target.year ? ' (' + target.year + ')' : '');
     const out = [], urls = {};
     for (const { r, s } of resolved.flat()) {
@@ -533,3 +688,105 @@ globalThis.getStreams = getStreams;
   var g = typeof globalThis !== "undefined" ? globalThis : typeof global !== "undefined" ? global : null;
   if (g && typeof g.getStreams === "function") g.getStreams = wrap(g.getStreams);
 })();
+
+// --- Morrow: quality labels (shared snippet, keep identical across providers) ---
+// Gives every stream a real quality label and puts the best first:
+// - HLS streams without a resolution label ("Auto", blank, "HD", or an odd one such as "800p") get the highest RESOLUTION of their
+//   master playlist (classified by width and height), read with the stream's own headers within 0.8 s;
+// - for one server, 480p/360p entries are dropped when that server also has 720p or better;
+// - streams are sorted highest quality first (equal quality keeps the provider's order).
+(function () {
+  function tier(w, h) {
+    w = Number(w) || 0; h = Number(h) || 0;
+    if (w >= 3000 || h >= 1800) return 2160;
+    if (w >= 1800 || h >= 1000) return 1080;
+    if (w >= 1200 || h >= 700) return 720;
+    if (w >= 800 || h >= 460) return 480;
+    if (w >= 560 || h >= 340) return 360;
+    return w || h ? 240 : 0;
+  }
+  function labelValue(q) {
+    var s = String(q || "").toLowerCase();
+    if (/2160|\b4k\b|uhd/.test(s)) return 2160;
+    var m = s.match(/(\d{3,4})\s*p/);
+    return m ? Number(m[1]) : 0;
+  }
+  function isHls(st) { return /m3u8|hls/i.test(String(st.type || "")) || /\.m3u8(?:[?#]|$)/i.test(String(st.url || "")); }
+  function decodeXor(body, headers) {
+    var key = headers && (headers["X-Morrow-Playlist-Xor"] || headers["x-morrow-playlist-xor"]);
+    if (!key || /^\s*#EXTM3U/.test(body)) return body;
+    try {
+      var k = atob(key), raw = atob(String(body).trim()), out = "";
+      for (var i = 0; i < raw.length; i++) out += String.fromCharCode(raw.charCodeAt(i) ^ k.charCodeAt(i % k.length));
+      return out;
+    } catch (_) { return body; }
+  }
+  function best(st, ms) {
+    var timer;
+    var cap = new Promise(function (resolve) { timer = setTimeout(function () { resolve(0); }, ms); });
+    var headers = {};
+    for (var k in st.headers || {}) if (!/^x-morrow-/i.test(k)) headers[k] = st.headers[k];
+    var read = Promise.resolve().then(function () { return fetch(st.url, { headers: headers, timeoutMs: ms }); })
+      .then(function (r) { return r && r.ok ? r.text() : ""; })
+      .then(function (body) {
+        body = decodeXor(body, st.headers);
+        var top = 0, re = /#EXT-X-STREAM-INF:[^\n]*?RESOLUTION=(\d+)x(\d+)/gi, m;
+        while ((m = re.exec(body))) top = Math.max(top, tier(m[1], m[2]));
+        return top;
+      }).catch(function () { return 0; });
+    return Promise.race([read, cap]).then(function (v) { clearTimeout(timer); return v; });
+  }
+  function serverKey(st) {
+    return String(st.name || "").toLowerCase().replace(/\b(?:\d{3,4}p|4k|uhd|fhd|hd|sd|auto)\b/g, "").replace(/[^a-z0-9]+/g, " ").trim() + "|" + String(st.language || "");
+  }
+  function improve(list, started) {
+    if (!Array.isArray(list) || !list.length) return list;
+    var ms = Math.max(300, Math.min(800, 4800 - (Date.now() - started)));
+    var probes = [];
+    list.forEach(function (st) {
+      if (!st || typeof st !== "object" || !st.url) return;
+      var have = labelValue(st.quality), standard = [240, 360, 480, 720, 1080, 1440, 2160].indexOf(have) !== -1;
+      // Probe unlabelled/low HLS, and odd labels such as "800p" (a 1920x800 picture is 1080p).
+      if ((have >= 720 && standard) || !isHls(st) || probes.length >= 8) return;
+      probes.push(best(st, ms).then(function (top) {
+        if (!top || top === have || (standard && top < have)) return;
+        var label = top + "p", old = String(st.quality || "");
+        st.quality = label;
+        var name = String(st.name || "");
+        if (old && name.indexOf(old) !== -1) st.name = name.replace(old, label);
+        else if (/\bauto\b/i.test(name)) st.name = name.replace(/\bauto\b/i, label);
+        else st.name = name + " · " + label;
+      }));
+    });
+    return Promise.all(probes).then(function () {
+      var bestPerServer = {};
+      list.forEach(function (st) { if (st && st.url) { var k = serverKey(st); bestPerServer[k] = Math.max(bestPerServer[k] || 0, labelValue(st.quality)); } });
+      var kept = list.filter(function (st) {
+        if (!st || !st.url) return true;
+        var v = labelValue(st.quality);
+        return !(v && v <= 480 && bestPerServer[serverKey(st)] >= 720);
+      });
+      return kept.map(function (st, i) { return { st: st, i: i, v: labelValue(st && st.quality) }; })
+        .sort(function (a, b) { return b.v - a.v || a.i - b.i; })
+        .map(function (x) { return x.st; });
+    });
+  }
+  function wrap(fn) {
+    if (typeof fn !== "function" || fn.__morrowQuality) return fn;
+    var wrapped = function () {
+      var started = Date.now();
+      return Promise.resolve(fn.apply(this, arguments)).then(function (list) {
+        return Promise.resolve(improve(list, started)).catch(function () { return list; });
+      });
+    };
+    wrapped.__morrowQuality = true;
+    if (fn.__morrowHindi) wrapped.__morrowHindi = true;
+    return wrapped;
+  }
+  if (typeof module !== "undefined" && module.exports && typeof module.exports.getStreams === "function") {
+    module.exports.getStreams = wrap(module.exports.getStreams);
+  }
+  var g = typeof globalThis !== "undefined" ? globalThis : typeof global !== "undefined" ? global : null;
+  if (g && typeof g.getStreams === "function") g.getStreams = wrap(g.getStreams);
+})();
+// --- end Morrow: quality labels ---

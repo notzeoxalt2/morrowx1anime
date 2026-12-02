@@ -1,13 +1,13 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
       "id": "hianime-site",
       "name": "HiAnime",
       "description": "Genuine hianime.at catalog, exact episode/server API and ZokoAnime SUB/DUB HLS. MegaPlay metadata supported but inaccessible CDN streams excluded.",
-      "version": "1.8.6",
+      "version": "1.8.7",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -30,7 +30,7 @@
       "id": "animesalt",
       "name": "AnimeSalt",
       "description": "Season-aware AnimeSalt catalog with exact episode routes and MyStream multi-audio track labels. Abyss (Hindi default plus other dubs) resolves to direct MP4 renditions, with the browser player kept only as a fallback.",
-      "version": "1.8.11",
+      "version": "1.9.0",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime",
@@ -56,7 +56,7 @@
       "id": "anikage",
       "name": "Anikage",
       "description": "Exact Anikage catalog matching and validated media sources",
-      "version": "1.8.5",
+      "version": "1.9.0",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -80,7 +80,7 @@
       "id": "reanime",
       "name": "ReAnime",
       "description": "ReAnime anime source adapter",
-      "version": "1.8.10",
+      "version": "1.8.11",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -104,7 +104,7 @@
       "id": "animeheaven",
       "name": "AnimeHeaven",
       "description": "AnimeHeaven anime source adapter",
-      "version": "1.8.4",
+      "version": "1.9.0",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -128,7 +128,7 @@
       "id": "saltanime",
       "name": "SaltAnime",
       "description": "Season-aware SaltAnime catalog with exact episode routes and MyStream multi-audio track labels; Hindi is available when exposed by the selected stream. Abyss embeds resolve to direct MP4 when present.",
-      "version": "1.8.12",
+      "version": "1.9.0",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime",
@@ -153,7 +153,7 @@
       "id": "kickassanime",
       "name": "KickAssAnime",
       "description": "Actual kaa.lt HLS player manifests; multi-audio where published by the host",
-      "version": "1.0.2",
+      "version": "1.1.0",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -189,7 +189,7 @@
         "ja",
         "en"
       ],
-      "version": "1.8.2",
+      "version": "1.9.0",
       "description": "Anidap actual catalog and stream API; exact requested anime and episode checks.",
       "logo": "https://static.everythingmoe.com/icons/anidap.png",
       "animeEpisodeNumbering": "anilist-entry"
@@ -212,7 +212,7 @@
         "ja",
         "en"
       ],
-      "version": "1.8.2",
+      "version": "1.9.0",
       "description": "Anistream actual catalog and stream API; exact requested anime and episode checks.",
       "logo": "https://static.everythingmoe.com/icons/anistream.png",
       "animeEpisodeNumbering": "anilist-entry"
@@ -235,7 +235,7 @@
         "ja",
         "en"
       ],
-      "version": "1.8.2",
+      "version": "1.9.0",
       "description": "AnimeX actual catalog and stream API; exact requested anime and episode checks.",
       "logo": "https://static.everythingmoe.com/icons/animexone.png",
       "animeEpisodeNumbering": "anilist-entry"
@@ -258,7 +258,7 @@
         "ja",
         "en"
       ],
-      "version": "1.8.2",
+      "version": "1.9.0",
       "description": "Actual JustAnime catalog, exact requested episode and listed SUB/DUB servers. Selected One Piece E1 and Boruto E3 decoded at 1080p through Morrow.",
       "logo": "https://static.everythingmoe.com/icons/justanime.png",
       "animeEpisodeNumbering": "anilist-entry"
@@ -267,7 +267,7 @@
       "id": "zokoanime",
       "name": "ZokoAnime",
       "description": "ZokoAnime (zokoanime.video) Sub & Dub HLS with VTT subtitles",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -287,7 +287,7 @@
       "id": "anihosts",
       "name": "AniHosts",
       "description": "AniHosts (anihosts.xyz) Multi-Audio HLS with English subtitles",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -309,7 +309,7 @@
       "id": "animetvplus",
       "name": "AniTVPlus",
       "description": "AniTVPlus (animetvplus.xyz) UQLoad HLS with English subtitles",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -328,7 +328,7 @@
       "id": "shonen",
       "name": "Shonen",
       "description": "Shonen (shonen.to) Sub HLS/MP4 with multi-language subtitles",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -348,7 +348,7 @@
       "id": "anigato",
       "name": "AniGato",
       "description": "AniGato (anigato.lol) Sub & Dub HLS with multi-language subtitles",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime"
@@ -368,7 +368,7 @@
       "id": "aniclover",
       "name": "AniClover",
       "description": "AniClover anime by AniList id (zanora HLS, sub/dub, multi-language VTT subtitles)",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -389,7 +389,7 @@
       "id": "anipm",
       "name": "ani.pm",
       "description": "ani.pm partner embed by AniList id (settlar HLS, sub/dub, many subtitle tracks)",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -409,7 +409,7 @@
       "id": "fanime",
       "name": "FAnime",
       "description": "fanime.tv vidstream HLS (sub/dub, VTT subtitles), matched via AniList titles/year",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -429,7 +429,7 @@
       "id": "ag48anime",
       "name": "AG48 Anime",
       "description": "Hindi / multi-audio anime & cartoons from AG48 (TMDB-keyed posts): Google Drive direct MKV + vidmoly HLS with subtitles; English-dub posts labelled separately.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow",
       "supportedTypes": [
         "anime",
@@ -452,7 +452,7 @@
       "id": "subdubanime",
       "name": "SubDub Anime",
       "description": "Official and fan Hindi dubs via the TMDB-keyed Blakite API (subdubanime.site); Rumble CDN MP4/HLS, renditions link-checked.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow",
       "supportedTypes": [
         "anime",
@@ -474,7 +474,7 @@
       "id": "rareanimes",
       "name": "RareAnimes",
       "description": "Rare Toons India Hindi dubs: Google-video MKV verified against TMDB season/episode, with HubCloud (10Gbps/FSL/pixeldrain) fallback.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "Morrow",
       "supportedTypes": [
         "anime",
@@ -495,7 +495,7 @@
       "id": "anixohindi",
       "name": "AniXoHindi",
       "description": "Hindi-dubbed anime from anixohindi.cc (AniList/MAL id embeds, direct MP4)",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -514,7 +514,7 @@
       "id": "anizone",
       "name": "AniZone",
       "description": "AniZone own-CDN multi-audio HLS with ASS subtitles",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -534,7 +534,7 @@
       "id": "animeparadise",
       "name": "AnimeParadise",
       "description": "AnimeParadise own HLS (Japanese audio) with VTT subtitles, AniList-pinned",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -553,7 +553,7 @@
       "id": "toonstream",
       "name": "ToonStream",
       "description": "ToonStream Hindi/multi-audio anime & cartoons (StreamRuby, FilesForever, VidMoly, Blakite, MyStream)",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -573,7 +573,7 @@
       "id": "animedekho",
       "name": "AnimeDekho",
       "description": "Hindi-dub anime series and movies from animedekho.tv (Abyss/HydraX, Vidstream multi-audio HLS, StreamRuby, Vidmoly, GDFlix/HubCloud direct files)",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "Morrow",
       "supportedTypes": [
         "anime",
@@ -595,7 +595,7 @@
       "id": "animevilla",
       "name": "AnimeVilla",
       "description": "Hindi-dubbed anime & Doraemon movies from animevilla.org: HubCloud 10Gbps/Pixeldrain/FSL MKVs plus own multi-audio HLS; TMDB-season numbering with file-name episode check",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -616,7 +616,7 @@
       "id": "animedubhindi",
       "name": "AnimeDubHindi",
       "description": "Official Hindi/multi-audio anime dubs from animedubhindi.link: HubCloud 10Gbps/Pixeldrain/FSL and GDFlix Instant MKVs with Hindi/Tamil/Telugu/English/Japanese audio; shortener/GDTot links skipped",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -636,7 +636,7 @@
       "id": "anv",
       "name": "ANV",
       "description": "anv.to by AniList id: sub + English dub HLS on several mirrors with multi-language VTT subtitles (site cookie carried on every request)",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -656,7 +656,7 @@
       "id": "recloud",
       "name": "ReCloud",
       "description": "ReCloud/NovusCloud (cdn.4animo.xyz) by AniList id: 1080p sub + English-dub HLS with ASS subtitles",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -676,7 +676,7 @@
       "id": "123animehub",
       "name": "123AnimeHub",
       "description": "123animehub.cc by AniList entry title: EchoVideo HLS, sub + English dub, page title checked for show and episode",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -696,7 +696,7 @@
       "id": "animeworld",
       "name": "AnimeWorld",
       "description": "AnimeWorld (animeworld.ac) Italian: SUB ITA and ITA dub direct MP4, AniList-pinned",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
@@ -716,7 +716,7 @@
       "id": "yumezone",
       "name": "YumeZone",
       "description": "YumeZone (yumezone.live) by AniList id: signed /watch/sources API via its HLS proxy; Riko 1080p soft subs, Rin, Nexus (anime.nexus encodes), Rudra multi-audio incl. Hindi/Tamil/Telugu, sub + dub",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Morrow",
       "supportedTypes": [
         "anime"
