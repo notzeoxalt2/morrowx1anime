@@ -72,7 +72,9 @@ async function fcExtract(embed, referer){
   for(let i=0;i<32;i++)derived[i]^=seed.charCodeAt(i%seed.length);
   const hashed=await crypto.subtle.digest('SHA-256',derived),key=await crypto.subtle.importKey('raw',hashed,{name:'AES-CBC'},false,['decrypt']);
   const url=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-CBC',iv:fcBytes(obj['ivf_'+digest.slice(16,24)])},key,fcBytes(encrypted)));
-  if(!/^https:\/\//.test(url)||!url.includes('/'+data.video_id+'/')||!url.includes('.m3u8'))return null;
+  // v=1 hosts embed the video id in the path; v=2 (_v8) hosts use an opaque per-session path segment.
+  if(!/^https:\/\//.test(url))return null;
+  if(!url.includes('.m3u8')||!(url.includes('/'+data.video_id+'/')||/\/_v\d+\/[\w-]{16,}\/master\.m3u8(?:[?#]|$)/.test(url)))return null;
   const xor=routine.playlistKey(),mediaHeaders={Referer:origin+'/',Origin:origin};
   const media=await fetch(url,{headers:mediaHeaders});if(!media.ok)return null;let playlist=await media.text();
   if(!playlist.trimStart().startsWith('#EXTM3U')){const bytes=fcBytes(playlist.trim());for(let i=0;i<bytes.length;i++)bytes[i]^=xor[i%32];playlist=new TextDecoder().decode(bytes);}
@@ -82,7 +84,11 @@ async function fcExtract(embed, referer){
 }
 
 // Genuine Re:Anime catalog and current FlixCloud hosts. Media context supplies anime-relative episodes.
-const RE_ROOT='https://reanime.to';
+// reanime.to now 301s to reanime.cz (Dec 2026).
+const RE_ROOT='https://reanime.cz';
+// Latin titles only: native (Japanese) titles normalize down to their Latin fragments
+// ("NARUTO -ナルト- 疾風伝" -> "naruto"), which made every Naruto spin-off an exact match.
+function reTitles(t){return [t&&t.english,t&&t.romaji].filter(Boolean);}
 function reNorm(s){return String(s||'').replace(/^\s*(?:\[[^\]]+\]\s*)+/,'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
 async function reJson(url){const r=await fetch(url,{headers:{Referer:RE_ROOT+'/',Accept:'application/json'}});if(!r.ok)throw new Error('ReAnime HTTP '+r.status);return r.json();}
 async function getStreams(id,mediaType='tv',season=1,episode=1){
@@ -99,7 +105,7 @@ async function getStreams(id,mediaType='tv',season=1,episode=1){
       for(const row of search.results||[]){
         const rowAniListId=Number(row.anilist_id)||0;
         const exactId=context.anilistId&&rowAniListId===Number(context.anilistId);
-        const exactTitle=Object.values(row.title||{}).some(t=>aliases.some(a=>reNorm(t)===reNorm(a)));
+        const exactTitle=reTitles(row.title).some(t=>aliases.some(a=>reNorm(t)===reNorm(a)));
         const missingIdTitleMatch=!!context.anilistId&&!rowAniListId&&exactTitle;
         if((context.anilistId?(exactId||missingIdTitleMatch):exactTitle)&&((mediaType==='movie')===String(row.format).toUpperCase().includes('MOVIE')))hits.set(row.anime_id,row);
       }
@@ -122,22 +128,27 @@ async function getStreams(id,mediaType='tv',season=1,episode=1){
       try{
         const source=await fcExtract(server.dataLink,watch);if(!source)return null;
         const hostTitle = reNorm(source.videoTitle);
-        const titleAliases = [...new Set(Object.values(show.title || {}).concat(aliases).filter(Boolean).flatMap(value=>{
+        const titleAliases = [...new Set(reTitles(show.title).concat(aliases).filter(Boolean).flatMap(value=>{
           const normalized=reNorm(value);
           return [normalized,normalized.replace(/\b(?:season|cour|part)\s+\d+\b/g,' ').replace(/\s+/g,' ').trim()];
         }))].sort((a,b)=>b.length-a.length);
         // Release filenames often collapse punctuation inside names (Re:ZERO -> ReZERO).
         // Compare normalized compact prefixes so title spelling does not hide the episode tag.
         const compactHostTitle=hostTitle.replace(/\s/g,'');
-        const matchedAlias = titleAliases.find(alias => compactHostTitle.startsWith(alias.replace(/\s/g,'')));
-        if (!matchedAlias) return null;
+        // Some uploads are named only by episode ("S01E01-Ryomen_Sukuna_[hash].mkv"); the ReAnime
+        // catalog row already pins the show, so accept a bare leading SxxEyy tag as well.
+        const matchedAlias = titleAliases.find(alias => compactHostTitle.startsWith(alias.replace(/\s/g,'')))
+          || (/^s\s*\d{1,2}\s*e\s*\d+\b/.test(hostTitle) ? '' : null);
+        if (matchedAlias == null) return null;
         const aliasLength = matchedAlias.replace(/\s/g,'').length;
         let consumed=0, hostIndex=0;
         while(hostIndex<hostTitle.length&&consumed<aliasLength){if(/[a-z0-9]/.test(hostTitle[hostIndex]))consumed++;hostIndex++;}
         const hostRemainder = hostTitle.slice(hostIndex).trimStart();
         const seasonEpisode = hostRemainder.match(/\bs\s*0*(\d{1,2})\s*e\s*0*(\d+)\b/);
         const episodeOnly = hostRemainder.match(/(?:^|\s)(?:episode\s*|ep\s*|e\s*)0*(\d+)(?:\s|$)/);
-        const hostEpisode = seasonEpisode ? Number(seasonEpisode[2]) : Number(episodeOnly&&episodeOnly[1]);
+        // Fansub style "Naruto - 005 (v4) [480p ...].mkv": the number directly after the title.
+        const leadingNumber = hostRemainder.match(/^0*(\d{1,4})(?:\s|$)/);
+        const hostEpisode = seasonEpisode ? Number(seasonEpisode[2]) : Number((episodeOnly&&episodeOnly[1])||(leadingNumber&&leadingNumber[1]));
         const requestedSeason = Math.max(1,Number(season)||1);
         if (mediaType !== 'movie' && (!hostEpisode || hostEpisode !== number || (seasonEpisode && Number(seasonEpisode[1]) !== requestedSeason))) return null;
         const multi=source.audioType==='dual'||/#EXT-X-MEDIA:.*TYPE=AUDIO/.test(source.playlist);

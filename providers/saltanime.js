@@ -32,10 +32,12 @@ async function saltFetch(url,options) {
   /* Morrow bounds native fetches. Retry one transient transport/edge failure; do not retry client errors. */
   if(globalThis.SCRAPER_ID) {
     for(let attempt=0;attempt<2;attempt++) {
+      const started=Date.now();
       try {
         const response=await fetch(url,options);
-        if(attempt===1||(response.status!==0&&response.status!==429&&response.status<500))return response;
-      } catch(error) { if(attempt===1)throw error; }
+        /* A status-0 response that took seconds is a timeout: the host is stalled, so retrying just doubles the wait. */
+        if(attempt===1||(response.status!==0&&response.status!==429&&response.status<500)||(response.status===0&&Date.now()-started>3000))return response;
+      } catch(error) { if(attempt===1||Date.now()-started>3000)throw error; }
       await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
     }
   }
@@ -90,7 +92,9 @@ function saltSearchQueries(titles) {
 }
 async function saltCatalog(target) {
   const hits=[];
-  for(const title of saltSearchQueries(target.titles)){const search=SALT_CONFIG.base+(SALT_CONFIG.search==='php'?'/search.php?search=':'/?s=')+encodeURIComponent(title);try{const r=await saltFetch(search,{headers:saltHeaders(SALT_CONFIG.base+'/')});if(!r.ok)continue;const html=await r.text();for(const link of saltPageLinks(html,r.url||search,target.tv?'series|anime':'movie|movies')){if(target.titles.some(t=>saltNorm(t)&&(saltNorm(t)===saltNorm(link.slug)||saltNorm(t)===saltNorm(link.label)))&&!hits.some(v=>v.url.replace(/\/$/,'')===link.url.replace(/\/$/,'')))hits.push(link);}}catch(_) {}}
+  /* Search queries are independent: run them together (was 3-5 sequential round trips), merge in query order. */
+  const pages=await Promise.all(saltSearchQueries(target.titles).map(async title=>{const search=SALT_CONFIG.base+(SALT_CONFIG.search==='php'?'/search.php?search=':'/?s=')+encodeURIComponent(title);try{const r=await saltFetch(search,{headers:saltHeaders(SALT_CONFIG.base+'/')});if(!r.ok)return [];return saltPageLinks(await r.text(),r.url||search,target.tv?'series|anime':'movie|movies');}catch(_) {return [];}}));
+  for(const links of pages)for(const link of links){if(target.titles.some(t=>saltNorm(t)&&(saltNorm(t)===saltNorm(link.slug)||saltNorm(t)===saltNorm(link.label)))&&!hits.some(v=>v.url.replace(/\/$/,'')===link.url.replace(/\/$/,'')))hits.push(link);}
   if(hits.length!==1)return null;
   const r=await saltFetch(hits[0].url,{headers:saltHeaders(SALT_CONFIG.base+'/')});if(!r.ok)return null;const html=await r.text();const title=html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
   if(title&&!target.titles.some(t=>saltNorm(t)&&saltNorm(t)===saltNorm(title[1])))return null;

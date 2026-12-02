@@ -32,10 +32,12 @@ async function saltFetch(url,options) {
   /* Morrow bounds native fetches. Retry one transient transport/edge failure; do not retry client errors. */
   if(globalThis.SCRAPER_ID) {
     for(let attempt=0;attempt<2;attempt++) {
+      const started=Date.now();
       try {
         const response=await fetch(url,options);
-        if(attempt===1||(response.status!==0&&response.status!==429&&response.status<500))return response;
-      } catch(error) { if(attempt===1)throw error; }
+        /* A status-0 response that took seconds is a timeout: the host is stalled, so retrying just doubles the wait. */
+        if(attempt===1||(response.status!==0&&response.status!==429&&response.status<500)||(response.status===0&&Date.now()-started>3000))return response;
+      } catch(error) { if(attempt===1||Date.now()-started>3000)throw error; }
       await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
     }
   }

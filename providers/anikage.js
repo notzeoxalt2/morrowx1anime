@@ -31,11 +31,12 @@ async function getStreams(tmdbId, mediaType = "tv", season = 1, episode = 1) {
     const context = globalThis.MORROW_MEDIA_CONTEXT || {};
     const safeEpisode = Math.max(1, parseInt(context.animeEpisode || episode, 10) || 1);
     if (!context.anilistId && Number(season) > 1) return [];
-    let queryTitle = null;
+    // The anime context already carries the TMDB title; only look it up when it is missing.
+    let queryTitle = context.animeTitle || null;
 
-    if (String(tmdbId).startsWith("tt") || /^\d+$/.test(String(tmdbId))) {
+    if (!queryTitle && (String(tmdbId).startsWith("tt") || /^\d+$/.test(String(tmdbId)))) {
       queryTitle = await getTitleFromTmdb(tmdbId, mediaType);
-    } else {
+    } else if (!queryTitle) {
       queryTitle = String(tmdbId);
     }
 
@@ -57,7 +58,9 @@ async function getStreams(tmdbId, mediaType = "tv", season = 1, episode = 1) {
     const normTitle = cleanTitle.toLowerCase().replace(/[^a-z0-9]/g, '');
     const matches = context.anilistId
       ? animeList.filter(a => Number(a.anilistId) === Number(context.anilistId))
-      : animeList.filter(a => [a.title?.romaji, a.title?.english, a.title?.native]
+      // Latin titles only: native titles reduce to their Latin fragments
+      // ("NARUTO -ナルト- 疾風伝" -> "naruto"), making Shippuden a second exact match.
+      : animeList.filter(a => [a.title?.romaji, a.title?.english]
           .some(title => String(title || '').toLowerCase().replace(/[^a-z0-9]/g, '') === normTitle));
     if (matches.length !== 1) return [];
     const anime = matches[0];
@@ -77,21 +80,30 @@ async function getStreams(tmdbId, mediaType = "tv", season = 1, episode = 1) {
 
     const targetServerIds = serverList.map(item => item.providerId || item.id);
     const fetchTasks = [];
+    // The sources endpoint allows ~15 calls per IP per 60 s (x-ratelimit-remaining, retry-after: 60),
+    // while an episode lists ~20 server/audio pairs. Firing them all at once exhausted the window and
+    // left every later episode with only 429s, so query the first few in small batches and stop early.
+    let rateLimited = false;
 
     for (const s of targetServerIds) {
       const sInfo = serverList.find(item => (item.providerId || item.id) === s);
       const subTypes = sInfo?.subTypes || [];
 
       for (const t of subTypes) {
-        fetchTasks.push((async () => {
+        fetchTasks.push(async () => {
+          if (rateLimited) return [];
           try {
-            const srcRes = await fetch(`https://anikage.cc/api/media/anime/${slug}/episodes/${safeEpisode}/sources?provider=${s}&type=${t}`, {
+            const srcUrl = `https://anikage.cc/api/media/anime/${slug}/episodes/${safeEpisode}/sources?provider=${s}&type=${t}`;
+            const srcOptions = {
               headers: {
                 'User-Agent': USER_AGENT,
                 'Referer': `https://anikage.cc/watch/${slug}?ep=${safeEpisode}`,
                 'Origin': 'https://anikage.cc'
               }
-            });
+            };
+            const srcRes = await anikageTimed(srcUrl, srcOptions, 9000);
+            const remaining = Number(srcRes.headers.get('x-ratelimit-remaining'));
+            if (srcRes.status === 429 || (Number.isFinite(remaining) && remaining <= 2)) rateLimited = true;
             if (!srcRes.ok) return [];
             const srcJson = await srcRes.json();
             if (srcJson.subType && srcJson.subType !== t) return [];
@@ -141,11 +153,15 @@ async function getStreams(tmdbId, mediaType = "tv", season = 1, episode = 1) {
           } catch (_) {
             return [];
           }
-        })());
+        });
       }
     }
 
-    const settled = await Promise.all(fetchTasks);
+    const settled = [];
+    for (let offset = 0; offset < Math.min(fetchTasks.length, ANIKAGE_MAX_SOURCE_CALLS) && !rateLimited; offset += 4) {
+      settled.push(...await Promise.all(fetchTasks.slice(offset, Math.min(offset + 4, ANIKAGE_MAX_SOURCE_CALLS)).map(task => task())));
+      if (settled.flat().length >= 6) break;
+    }
     const allStreams = settled.flat();
 
     // Sort: 1080p first, then 720p, then others
@@ -167,6 +183,16 @@ module.exports = {
   getStreams
 };
 globalThis.getStreams = getStreams;
+
+const ANIKAGE_MAX_SOURCE_CALLS = 8;
+async function anikageTimed(url, options, ms) {
+  let timer;
+  try {
+    return await Promise.race([fetch(url, options), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Anikage request timeout')), ms);
+    })]);
+  } finally { if (timer) clearTimeout(timer); }
+}
 
 // Validate the actual first media route, not just an accessible master playlist.
 async function morrowMediaFetch(url, options) {

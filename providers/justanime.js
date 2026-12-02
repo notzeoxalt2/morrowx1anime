@@ -51,16 +51,16 @@ async function getStreams(id, mediaType='tv', season=1, episode=1) {
     title = detail.title?.english || detail.title?.romaji || title;
     const page = Math.floor((ep - 1) / 100) + 1;
     const episodes = await jaJson('/anime/' + animeId + '/episodes?page=' + page);
-    if (Number(episodes.id) !== animeId || !(episodes.episodes || []).some(item => Number(item.number) === ep)) return [];
+    if ((episodes.id != null && Number(episodes.id) !== animeId) || !(episodes.episodes || []).some(item => Number(item.number) === ep)) return [];
     const watch = await jaJson('/watch/' + animeId + '/episode/' + ep);
     if (Number(watch.anilistId) !== animeId || Number(watch.episode) !== ep || Number(watch.anime?.id) !== animeId) return [];
     const availability = await jaJson('/watch/' + animeId + '/episode/' + ep + '/servers');
     if (Number(availability.anilistId) !== animeId || Number(availability.episode) !== ep) return [];
     const results = await Promise.all(Object.entries(availability.servers || {}).map(async ([server, available]) => {
-      if (!available.sub && !available.dub) return [];
+      if (!available.sub && !available.dub && !available.hindi) return [];
       try {
         const data = await jaJson('/watch/' + animeId + '/episode/' + ep + '/' + encodeURIComponent(server));
-        const streams = await Promise.all(['sub','dub'].map(async audio => {
+        const streams = await Promise.all(['sub','dub','hindi'].map(async audio => {
           if (!available[audio] || !data[audio]) return [];
           const track = data[audio];
           return (await Promise.all((track.sources || []).map(async source => {
@@ -74,7 +74,7 @@ async function getStreams(id, mediaType='tv', season=1, episode=1) {
                 : !/^video\//i.test(response.headers.get('content-type') || '')) return null;
               return {provider:'JustAnime',name:server + ' [' + audio.toUpperCase() + '] · ' + (source.quality || 'Auto'),
                 title:title + ' · Episode ' + ep, url:source.url, type:hls?'m3u8':'mp4',quality:source.quality || 'Auto',
-                language:audio==='sub'?'ja':'en',headers,
+                language:audio==='sub'?'ja':audio==='hindi'?'hi':'en',headers,
                 subtitles:(track.subtitles || track.tracks || []).filter(s => s.kind !== 'thumbnails' && /^https?:\/\//i.test(s.file || s.url || ''))
                   .map(s => ({url:s.file || s.url,name:s.label || s.lang || 'Subtitle',language:s.lang || s.label || 'und',headers}))};
             } catch (_) { return null; }

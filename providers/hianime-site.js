@@ -1,5 +1,6 @@
 /** Genuine HiAnime catalog and episode API. No streams from other providers. */
-const HI_ROOT = 'https://hianime.at';
+// hianime.at now 301s to hianime.fm (Dec 2026).
+const HI_ROOT = 'https://hianime.fm';
 function hiNorm(s) { return String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
 function hiAttr(s, name) { const m = s.match(new RegExp('(?:^|\\s)' + name + '=["\x27]([^"\x27]*)["\x27]', 'i')); return m ? m[1].replace(/&amp;/g, '&').replace(/&#039;/g, "'").replace(/&quot;/g, '"') : ''; }
 function hiBase64(s) {
@@ -85,7 +86,8 @@ async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
       const html = await hiText(HI_ROOT + '/search?keyword=' + encodeURIComponent(title));
       for (const block of html.split(/<div\b[^>]*class="flw-item\b/).slice(1)) {
         const anchor = block.match(/<a\b[^>]*class="dynamic-name"[^>]*>/); if (!anchor) continue;
-        const href = hiAttr(anchor[0], 'href'), names = [hiAttr(anchor[0], 'title'), hiAttr(anchor[0], 'data-jname')];
+        // Some catalog names carry a format suffix ("Jujutsu Kaisen (TV)"); compare without it.
+        const href = hiAttr(anchor[0], 'href'), names = [hiAttr(anchor[0], 'title'), hiAttr(anchor[0], 'data-jname')].map(n => String(n || '').replace(/\s*\((?:TV|Movie|ONA|OVA)\)\s*$/i, ''));
         const siteId = (href.match(/-(\d+)\/?$/) || [])[1];
         const format = (block.match(/class="fdi-item">\s*(Movie|TV|ONA|OVA|Special)\s*</i) || [])[1];
         if (siteId && names.some(n => aliases.some(a => hiNorm(n) === hiNorm(a))) && format && ((mediaType === 'movie') === (format.toLowerCase() === 'movie'))) hits.set(siteId, { href, title: names[0] || title });

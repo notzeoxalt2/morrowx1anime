@@ -1,6 +1,13 @@
 // Morrow adapter for the actual kaa.lt catalog and its published HLS player manifests.
 const KAA_ROOT = 'https://kaa.lt';
 const KAA_TMDB_KEY = '439c478a771f35c05022f9feabcca01c';
+// Players publish absolute, triple-slash ("https:///host/...") or protocol-relative ("//host/...") manifests.
+function kaaManifestUrl(value, base) {
+  try {
+    const url = new URL(String(value || '').replace(/^https?:\/{3,}/, 'https://'), base);
+    return /^https?:$/.test(url.protocol) && /\.m3u8$/i.test(url.pathname) ? url.toString() : null;
+  } catch (_) { return null; }
+}
 const kaaNorm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 async function kaaJson(url, options) {
   const r = await fetch(url, options);
@@ -31,13 +38,28 @@ async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
       const meta = await kaaJson('https://api.themoviedb.org/3/' + (mediaType === 'movie' ? 'movie' : 'tv') + '/' + lookup + '?api_key=' + KAA_TMDB_KEY);
       title = meta.name || meta.title || meta.original_name || meta.original_title;
     }
-    const search = await kaaJson(KAA_ROOT + '/api/fsearch', {
+    const kaaSearch = async query => (await kaaJson(KAA_ROOT + '/api/fsearch', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ page: 1, query: title }),
-    });
-    const matches = (search.result || []).filter(show =>
-      [show.title, show.title_en].some(t => kaaNorm(t) === kaaNorm(title)) &&
-      (mediaType === 'movie' ? show.type === 'movie' : show.type !== 'movie'));
+      body: JSON.stringify({ page: 1, query }),
+    })).result || [];
+    const typeOk = show => mediaType === 'movie' ? show.type === 'movie' : show.type !== 'movie';
+    const named = (show, names) => [show.title, show.title_en].some(t => names.some(n => kaaNorm(t) === kaaNorm(n)));
+    let matches = (await kaaSearch(title)).filter(show => typeOk(show) && named(show, [title]));
+    if (!matches.length) {
+      // The primary TMDB title can miss (kaa.lt lists S1 of "Demon Slayer: Kimetsu no Yaiba" as
+      // "Kimetsu no Yaiba" / "Demon Slayer"). Try a few Latin aliases; aliases also name later
+      // arcs, so only accept the single earliest-year entry among the exact alias matches.
+      let aliases = [];
+      try { aliases = JSON.parse(context.animeTitleAliases || '[]'); } catch (_) {}
+      const seen = new Set([kaaNorm(title)]);
+      aliases = aliases.filter(a => typeof a === 'string' && /^[ -~]+$/.test(a) && kaaNorm(a) && !seen.has(kaaNorm(a)) && seen.add(kaaNorm(a))).slice(0, 5);
+      const found = new Map();
+      for (const list of await Promise.all(aliases.map(a => kaaSearch(a).catch(() => []))))
+        for (const show of list) if (typeOk(show) && named(show, aliases)) found.set(show.slug, show);
+      const years = [...found.values()].map(show => Number(show.year) || 9999);
+      const earliest = Math.min(...years);
+      matches = [...found.values()].filter(show => (Number(show.year) || 9999) === earliest);
+    }
     if (matches.length !== 1) return [];
     const show = matches[0];
     const ep = mediaType === 'movie' ? 1 : Number(context.animeEpisode || episode);
@@ -56,8 +78,8 @@ async function getStreams(id, mediaType = 'tv', season = 1, episode = 1) {
         if (!props) return null;
         const decoded = props[1].replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
         const player = kaaAstro(JSON.parse(decoded));
-        const manifest = String(player.manifest || '').replace(/^https?:\/{3,}/, 'https://');
-        if (!manifest.endsWith('.m3u8')) return null;
+        const manifest = kaaManifestUrl(player.manifest, server.src);
+        if (!manifest) return null;
         const headers = { Referer: new URL(server.src).origin + '/', Origin: new URL(server.src).origin };
         const response = await fetch(manifest, { headers });
         if (!response.ok) return null;
