@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -631,6 +631,66 @@
       "contentLanguage": [
         "hi"
       ]
+    },
+    {
+      "id": "anv",
+      "name": "ANV",
+      "description": "anv.to by AniList id: sub + English dub HLS on several mirrors with multi-language VTT subtitles (site cookie carried on every request)",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/anv.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "recloud",
+      "name": "ReCloud",
+      "description": "ReCloud/NovusCloud (cdn.4animo.xyz) by AniList id: 1080p sub + English-dub HLS with ASS subtitles",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/recloud.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "123animehub",
+      "name": "123AnimeHub",
+      "description": "123animehub.cc by AniList entry title: EchoVideo HLS, sub + English dub, page title checked for show and episode",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/123animehub.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
     }
   ]
 }
