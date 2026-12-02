@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.17.3",
+  "version": "1.18.0",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -732,6 +732,433 @@
         "ja",
         "en",
         "hi"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "meguanime",
+      "name": "MeguAnime",
+      "description": "MeguAnime's own resolver API (AniBD, Animegg, dub, AniNeko, Vidnest), streams through MeguAnime's signed proxy",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/meguanime.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animegg",
+      "name": "AnimeGG",
+      "description": "AnimeGG (animegg.org): English sub and dub anime on the site's own MP4 host, up to 1080p; films included",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/animegg.js",
+      "enabled": true,
+      "formats": [
+        "mp4"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "zanixcloud",
+      "name": "ZanixCloud",
+      "description": "ZanixCloud anime host: AniList/MAL-id embed API, Japanese audio with English subs plus English dub, two CDNs (ZanixEdge, TCDN)",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/zanixcloud.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "nontongo",
+      "name": "NontonGo",
+      "description": "NontonGo anime API: AniList-id HLS streams, Japanese audio with multi-language subs",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/nontongo.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "gokuhd",
+      "name": "GokuHD",
+      "description": "GokuHD (gokuhd.my): Hindi-dubbed anime series and films, multi-audio Google-Direct MKV files (480p-1080p)",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/gokuhd.js",
+      "enabled": true,
+      "formats": [
+        "mkv",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "hi",
+        "en",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "piratexplay",
+      "name": "PirateXPlay",
+      "description": "PirateXPlay Hindi / multi-audio anime (HDToonsPlay uploads via GDMirror: StreamHG, EarnVids HLS)",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/piratexplay.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "hi"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "multimovies",
+      "name": "MultiMovies",
+      "description": "MultiMovies Hindi / multi-audio anime (GDMirror by TMDB id: StreamHG, EarnVids HLS)",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/multimovies.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "hi"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animesama",
+      "name": "Anime-Sama",
+      "description": "French anime (VOSTFR + VF) from Anime-Sama via Vidmoly/uqload/VOE",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/animesama.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "fr",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "franime",
+      "name": "FRAnime",
+      "description": "French anime (VOSTFR + VF) from FRAnime's API; AniList to Kitsu id mapping, Uqload/Vidmoly/Sendvid players",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/franime.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "fr",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "vostfree",
+      "name": "Vostfree",
+      "description": "French anime (VOSTFR + VF) from Vostfree; Uqload/ok.ru/VOE players",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/vostfree.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "fr",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animesaturn",
+      "name": "AnimeSaturn",
+      "description": "Italian anime (SUB ITA + ITA dub) from AnimeSaturn, AniList-verified",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/animesaturn.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "it",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animeunity",
+      "name": "AnimeUnity",
+      "description": "AnimeUnity: Italian anime, SUB ITA and ITA dub, VixCloud HLS up to 1080p, matched by AniList id",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/animeunity.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "it",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animeav1",
+      "name": "AnimeAV1",
+      "description": "Spanish anime (sub + Latino dub) from AnimeAV1, MAL-verified",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/animeav1.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "es",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "latanime",
+      "name": "Latanime",
+      "description": "Latino/Castellano dubbed anime from Latanime",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/latanime.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "es"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "monoschinos",
+      "name": "MonosChinos",
+      "description": "Spanish-subtitled anime from MonosChinos",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/monoschinos.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "es",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "tioanime",
+      "name": "TioAnime",
+      "description": "Spanish-subtitled anime from TioAnime",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/tioanime.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "es",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "anilibria",
+      "name": "AniLibria",
+      "description": "AniLibria/AniLiberty: Russian voice-over anime, direct HLS 480/720/1080p from the public API, matched by MAL id",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/anilibria.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ru"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "anime4up",
+      "name": "Anime4up",
+      "description": "Anime4up: Arabic-subtitled anime (MegaMax HLS plus VOE/Vidmoly/Streamruby mirrors), matched by MAL id",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/anime4up.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ar",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "oploverz",
+      "name": "Oploverz",
+      "description": "Indonesian-subtitled anime (hardsub) from Oploverz; Blogger and Filedon MP4. Disabled: recent-only catalogue, 1 of 5 test titles",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/oploverz.js",
+      "enabled": false,
+      "formats": [
+        "mp4"
+      ],
+      "contentLanguage": [
+        "id",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "docchi",
+      "name": "Docchi",
+      "description": "Docchi: Polish fansub index, open hosts only (VOE, Streamwish-style, ok.ru). Disabled: CDA (Cloudflare challenge) and Sibnet (403) carry the main titles, 0 of 5 test titles",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/docchi.js",
+      "enabled": false,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "pl"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "uniquestream",
+      "name": "UniqueStream",
+      "description": "AnimeStream (anime.uniquestream.net) Hindi/Japanese/English HLS by MAL id. Disabled: AES-128 segments need the media_id key instead of the playlist key; needs an HLS key override in the player",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/uniquestream.js",
+      "enabled": false,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "hi",
+        "ja",
+        "en"
       ],
       "animeEpisodeNumbering": "anilist-entry"
     }
