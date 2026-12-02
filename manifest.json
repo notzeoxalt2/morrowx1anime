@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -514,6 +514,84 @@
       "contentLanguage": [
         "hi"
       ]
+    },
+    {
+      "id": "anixohindi",
+      "name": "AniXoHindi",
+      "description": "Hindi-dubbed anime from anixohindi.cc (AniList/MAL id embeds, direct MP4)",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/anixohindi.js",
+      "enabled": true,
+      "formats": [
+        "mp4"
+      ],
+      "contentLanguage": [
+        "hi"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "anizone",
+      "name": "AniZone",
+      "description": "AniZone own-CDN multi-audio HLS with ASS subtitles",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/anizone.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animeparadise",
+      "name": "AnimeParadise",
+      "description": "AnimeParadise own HLS (Japanese audio) with VTT subtitles, AniList-pinned",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/animeparadise.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "toonstream",
+      "name": "ToonStream",
+      "description": "ToonStream Hindi/multi-audio anime & cartoons (StreamRuby, FilesForever, VidMoly, Blakite, MyStream)",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/toonstream.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "hi"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
     }
   ]
 }
