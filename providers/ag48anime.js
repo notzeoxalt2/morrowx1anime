@@ -377,7 +377,7 @@ module.exports = { getStreams };
 // Runs once on the finished list, after the provider's own work:
 // - opens each stream the way the player will, with its own headers (one request at a time per stream,
 //   at most 8 streams at once, one ~1.8 s budget for the whole list, no retries or hedged requests):
-//   files -> the first 1 KB by Range; HLS -> playlist -> best variant -> the first 1 KB of one segment;
+//   files -> HEAD, then the first 1 KB by Range when the server takes ranges; HLS -> playlist -> best variant -> the first 1 KB of one segment;
 // - behaviorHints.morrowCheck = "ok" (media bytes read), "responds" (URL answered, media not confirmed in time)
 //   or "unknown" (not reached in time); behaviorHints.seekable = false only when known (a live/event playlist,
 //   or a file server that ignores byte ranges);
@@ -428,7 +428,7 @@ module.exports = { getStreams };
     return /text\/html|application\/json/i.test(type || "");
   }
   function failed(status) { return status >= 400 && status !== 416 && status !== 429; }
-  function get(url, headers, deadline, range) {
+  function get(url, headers, deadline, range, method) {
     var ms = deadline - Date.now();
     if (ms < 150) return Promise.resolve({ status: 0 });
     var h = {};
@@ -439,7 +439,7 @@ module.exports = { getStreams };
     // Redirects are followed by hand with the same headers (like the player): some file hosts hop to an
     // edge that checks the Referer, which an automatic redirect may drop.
     function open(u, hops) {
-      return Promise.resolve().then(function () { return fetch(u, { headers: h, timeoutMs: Math.max(150, deadline - Date.now()), redirect: "manual" }); }).then(function (r) {
+      return Promise.resolve().then(function () { return fetch(u, { method: method || "GET", headers: h, timeoutMs: Math.max(150, deadline - Date.now()), redirect: "manual" }); }).then(function (r) {
         var loc = r && r.status >= 300 && r.status < 400 && r.headers && r.headers.get && r.headers.get("location");
         if (loc && hops < 4) { try { return open(new URL(loc, u).href, hops + 1); } catch (_) {} }
         return r;
@@ -449,7 +449,7 @@ module.exports = { getStreams };
       if (!r || !r.status) return { status: 0 };
       var hd = function (n) { return (r.headers && r.headers.get && r.headers.get(n)) || ""; };
       return r.text().then(function (body) {
-        return { status: r.status, body: body || "", type: hd("content-type"), ranges: hd("content-range") || hd("accept-ranges"), url: r.url || url };
+        return { status: r.status, body: body || "", type: hd("content-type"), ranges: hd("content-range") || hd("accept-ranges"), length: Number(hd("content-length")) || 0, url: r.url || url };
       }, function () { return { status: r.status, body: "", type: hd("content-type"), ranges: "", url: r.url || url }; });
     }).catch(function () { return { status: 0 }; });
     return Promise.race([req, cap]).then(function (v) { clearTimeout(timer); return v; });
@@ -463,14 +463,22 @@ module.exports = { getStreams };
   function check(st, deadline) {
     var headers = st.headers || {}, hints = {};
     if (!looksHls(st)) {
-      return get(st.url, headers, deadline, "bytes=0-1023").then(function (r) {
-        if (!r.status) return { v: "unknown" };
-        var v = media(r, hints);
+      // HEAD first: a server that ignores Range would otherwise send the whole file to a 1 KB check.
+      var ctx = (typeof globalThis !== "undefined" && globalThis.MORROW_MEDIA_CONTEXT) || {};
+      return get(st.url, headers, deadline, null, "HEAD").then(function (hd) {
+        if (!hd.status) return { v: "unknown" };
+        var headOk = hd.status >= 200 && hd.status < 300;
+        if (headOk && /text\/html|application\/json/i.test(hd.type || "")) return { v: "dead" };
         // A film request answered by an episode-sized file (under ~200 MB) is the wrong video.
-        var size = Number((/\/(\d+)\s*$/.exec(r.ranges || "") || [])[1]) || 0;
-        var ctx = (typeof globalThis !== "undefined" && globalThis.MORROW_MEDIA_CONTEXT) || {};
-        if (v === "ok" && ctx.animeFormat === "MOVIE" && size > 0 && size < 200000000) v = "dead";
-        return { v: v, hints: hints };
+        if (headOk && ctx.animeFormat === "MOVIE" && hd.length > 0 && hd.length < 200000000) return { v: "dead" };
+        if (headOk && !/bytes/i.test(hd.ranges || "")) return { v: "responds" };
+        return get(st.url, headers, deadline, "bytes=0-1023").then(function (r) {
+          if (!r.status) return { v: headOk ? "responds" : "unknown" };
+          var v = media(r, hints);
+          var size = Number((/\/(\d+)\s*$/.exec(r.ranges || "") || [])[1]) || 0;
+          if (v === "ok" && ctx.animeFormat === "MOVIE" && size > 0 && size < 200000000) v = "dead";
+          return { v: v, hints: hints };
+        });
       });
     }
     function playlist(url, depth) {
