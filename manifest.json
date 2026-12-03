@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -1159,6 +1159,325 @@
         "hi",
         "ja",
         "en"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animevost",
+      "name": "AnimeVost",
+      "description": "AnimeVost: Russian voice-over anime from its public JSON API, direct MP4 480p/720p (byte ranges), matched by AniList romaji title and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/animevost.js",
+      "enabled": true,
+      "formats": [
+        "mp4"
+      ],
+      "contentLanguage": [
+        "ru"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animego",
+      "name": "AnimeGO",
+      "description": "AnimeGO: Russian voice-over anime (several dub teams) via its AniBoom player, HLS up to 1080p, matched by the entry's Latin title and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/animego.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ru"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "animejoy",
+      "name": "AnimeJoy",
+      "description": "AnimeJoy: anime with Russian subtitles, direct MP4 from the site's own player or AllVideo (byte ranges), matched by romaji title",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/animejoy.js",
+      "enabled": true,
+      "formats": [
+        "mp4"
+      ],
+      "contentLanguage": [
+        "ja",
+        "ru"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "jkanime",
+      "name": "JKAnime",
+      "description": "JKAnime (jkanime.bz): Spanish-subtitled anime, the site's own Desu HLS plus VOE/Streamwish/Filemoon/Mp4upload mirrors, matched by romaji title",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/jkanime.js",
+      "enabled": true,
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "contentLanguage": [
+        "ja",
+        "es"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "kkphim",
+      "name": "KKPhim",
+      "description": "KKPhim (phimapi.com): Vietnamese API tagged with TMDB id and season; Vietsub, Vietnamese dub and narration as direct HLS",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/kkphim.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "vi"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "cartoonsarea",
+      "name": "Cartoonsarea",
+      "description": "Cartoonsarea: file index of English-dubbed and English-subtitled anime episodes, direct MP4 (byte ranges), matched by English title and TMDB season",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/cartoonsarea.js",
+      "enabled": true,
+      "formats": [
+        "mp4"
+      ],
+      "contentLanguage": [
+        "en",
+        "ja"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "liangzi",
+      "name": "Liangzi",
+      "description": "Liangzi (cj.lziapi.com): Chinese MacCMS collection API, Japanese anime with Chinese subtitles (some Mandarin dubs) as direct HLS on its own CDN, matched by the TMDB Chinese title, season and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/liangzi.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "zh"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "baofeng",
+      "name": "Baofeng",
+      "description": "Baofeng (bfzyapi.com): Chinese MacCMS collection API, Japanese anime with Chinese subtitles (some Mandarin dubs) as direct HLS on its own CDN, matched by the TMDB Chinese title, season and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/baofeng.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "zh"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "ikun",
+      "name": "Ikun",
+      "description": "Ikun (ikunzyapi.com): Chinese MacCMS collection API, Japanese anime with Chinese subtitles (some Mandarin dubs) as direct HLS on its own CDN, matched by the TMDB Chinese title, season and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/ikun.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "zh"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "modu",
+      "name": "Modu",
+      "description": "Modu (mdzyapi.com): Chinese MacCMS collection API, Japanese anime with Chinese subtitles (some Mandarin dubs) as direct HLS on its own CDN, matched by the TMDB Chinese title, season and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/modu.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "zh"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "maoyan",
+      "name": "Maoyan",
+      "description": "Maoyan (api.maoyanapi.top): Chinese MacCMS collection API, Japanese anime with Chinese subtitles (some Mandarin dubs) as direct HLS on its own CDN, matched by the TMDB Chinese title, season and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/maoyan.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "zh"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "zy360",
+      "name": "360ZY",
+      "description": "360ZY (360zy.com): Chinese MacCMS collection API, Japanese anime with Chinese subtitles (some Mandarin dubs) as direct HLS on its own CDN, matched by the TMDB Chinese title, season and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/zy360.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "zh"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "rycj",
+      "name": "Ruyi",
+      "description": "Ruyi (cj.rycjapi.com): Chinese MacCMS collection API, Japanese anime with Chinese subtitles (some Mandarin dubs) as direct HLS on its own CDN, matched by the TMDB Chinese title, season and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/rycj.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "zh"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "jyzy",
+      "name": "Jinying",
+      "description": "Jinying (jyzyapi.com): Chinese MacCMS collection API, Japanese anime with Chinese subtitles (some Mandarin dubs) as direct HLS on its own CDN, matched by the TMDB Chinese title, season and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/jyzy.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "zh"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "yzzy",
+      "name": "Youzhi",
+      "description": "Youzhi (api.yzzy-api.com): Chinese MacCMS collection API, Japanese anime with Chinese subtitles (some Mandarin dubs) as direct HLS on its own CDN, matched by the TMDB Chinese title, season and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/yzzy.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "zh"
+      ],
+      "animeEpisodeNumbering": "anilist-entry"
+    },
+    {
+      "id": "lovedan",
+      "name": "Lovedan",
+      "description": "Lovedan (lovedan.net): Chinese MacCMS collection API, Japanese anime with Chinese subtitles (some Mandarin dubs) as direct HLS on its own CDN, matched by the TMDB Chinese title, season and year",
+      "version": "1.0.0",
+      "author": "Morrow",
+      "supportedTypes": [
+        "anime"
+      ],
+      "filename": "providers/lovedan.js",
+      "enabled": true,
+      "formats": [
+        "m3u8"
+      ],
+      "contentLanguage": [
+        "ja",
+        "zh"
       ],
       "animeEpisodeNumbering": "anilist-entry"
     }
