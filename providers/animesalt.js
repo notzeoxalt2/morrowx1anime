@@ -410,8 +410,23 @@ async function saltMegaSource(actual,html,embed) {
     return [Object.assign(media,{url:master.url||media.url,language:embed.language,label:embed.label,headers,subtitles})];
   }catch(_){return [];}
 }
+/* Some player hosts take ~18 s to prepare a video the first time it is asked for. Once one server has
+   links, give the rest a short grace and return instead of waiting on the slowest (it used to miss
+   the app's time limit and only show up after a refresh). */
+function saltSettle(promises,graceMs=4000,capMs=14000) {
+  return new Promise(resolve=>{
+    const results=promises.map(()=>[]);let pending=promises.length,graceTimer=null,done=false;
+    const finish=()=>{if(done)return;done=true;clearTimeout(capTimer);if(graceTimer)clearTimeout(graceTimer);resolve(results.slice());};
+    const capTimer=setTimeout(finish,capMs);
+    if(!pending)return finish();
+    promises.forEach((p,i)=>Promise.resolve(p).then(v=>{results[i]=Array.isArray(v)?v:[];},()=>{}).then(()=>{
+      pending--;if(!pending)return finish();
+      if(!graceTimer&&results[i].length)graceTimer=setTimeout(finish,graceMs);
+    }));
+  });
+}
 async function getStreams(id,mediaType='tv',season=1,episode=1) {
-  try {const target=await saltMetadata(id,mediaType,episode);if(!target)return [];target.requestedSeason=Math.max(1,parseInt(season,10)||1);target.requestedEpisode=Math.max(1,parseInt(episode,10)||1);const catalog=await saltCatalog(target);if(!catalog)return [];target.catalogSlug=catalog.slug;const ep=await saltFindEpisode(catalog,target,target.requestedSeason);if(!ep)return [];Object.assign(target,ep);const r=await saltFetch(ep.url,{headers:saltHeaders(catalog.url)});if(!r.ok)return [];const actual=r.url||ep.url;if(new URL(actual).pathname.replace(/\/$/,'')!==new URL(ep.url).pathname.replace(/\/$/,''))return [];const html=await r.text();if(target.tv&&!saltPageLinks(html,actual,'series|anime').some(v=>saltNorm(v.slug)===saltNorm(catalog.slug)))return [];const embeds=saltEmbeds(html,actual),settled=await Promise.all(embeds.map(v=>saltResolve(v,target,actual,0,{}).catch(()=>[]))),out=[];const resolved=settled.flat(),abyssDirect=resolved.some(v=>v.abyssDirect);for(const src of resolved){if(abyssDirect&&src.type==='external')continue;if(out.some(v=>v.url===src.url&&v.language===src.language))continue;const audio=/multi-audio/i.test(src.label)?'Multi-Audio':src.language==='ja'?'SUB':src.language==='en'?'DUB':src.language==='und'?'Audio unspecified':src.language.toUpperCase();out.push({name:SALT_CONFIG.name+' | '+src.label+' ['+audio+']',title:target.titles[0]+(target.tv?' · S'+target.requestedSeason+' E'+target.requestedEpisode:''),url:src.url,type:src.type,quality:src.quality,language:src.language,provider:SALT_CONFIG.name,headers:src.headers,subtitles:src.subtitles});}return out;
+  try {const target=await saltMetadata(id,mediaType,episode);if(!target)return [];target.requestedSeason=Math.max(1,parseInt(season,10)||1);target.requestedEpisode=Math.max(1,parseInt(episode,10)||1);const catalog=await saltCatalog(target);if(!catalog)return [];target.catalogSlug=catalog.slug;const ep=await saltFindEpisode(catalog,target,target.requestedSeason);if(!ep)return [];Object.assign(target,ep);const r=await saltFetch(ep.url,{headers:saltHeaders(catalog.url)});if(!r.ok)return [];const actual=r.url||ep.url;if(new URL(actual).pathname.replace(/\/$/,'')!==new URL(ep.url).pathname.replace(/\/$/,''))return [];const html=await r.text();if(target.tv&&!saltPageLinks(html,actual,'series|anime').some(v=>saltNorm(v.slug)===saltNorm(catalog.slug)))return [];const embeds=saltEmbeds(html,actual),settled=await saltSettle(embeds.map(v=>saltResolve(v,target,actual,0,{}).catch(()=>[]))),out=[];const resolved=settled.flat(),abyssDirect=resolved.some(v=>v.abyssDirect);for(const src of resolved){if(abyssDirect&&src.type==='external')continue;if(out.some(v=>v.url===src.url&&v.language===src.language))continue;const audio=/multi-audio/i.test(src.label)?'Multi-Audio':src.language==='ja'?'SUB':src.language==='en'?'DUB':src.language==='und'?'Audio unspecified':src.language.toUpperCase();out.push({name:SALT_CONFIG.name+' | '+src.label+' ['+audio+']',title:target.titles[0]+(target.tv?' · S'+target.requestedSeason+' E'+target.requestedEpisode:''),url:src.url,type:src.type,quality:src.quality,language:src.language,provider:SALT_CONFIG.name,headers:src.headers,subtitles:src.subtitles});}return out;
   }catch(error){console.error('['+SALT_CONFIG.name+'] '+(error&&error.message||error));return [];}
 }
 module.exports={getStreams};globalThis.getStreams=getStreams;
