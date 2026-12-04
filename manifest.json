@@ -1,6 +1,6 @@
 {
   "name": "Morrow Anime X1",
-  "version": "1.19.2",
+  "version": "1.19.3",
   "description": "Unified Morrow anime adapters. Exact content and native playback evidence is listed in PROVIDER_STATUS.md.",
   "scrapers": [
     {
@@ -30,7 +30,7 @@
       "id": "animesalt",
       "name": "AnimeSalt",
       "description": "Season-aware AnimeSalt catalog with exact episode routes and MyStream multi-audio track labels. Abyss (Hindi default plus other dubs) resolves to direct MP4 renditions, with the browser player kept only as a fallback.",
-      "version": "1.9.4",
+      "version": "1.9.5",
       "author": "Morrow Team",
       "supportedTypes": [
         "anime",
