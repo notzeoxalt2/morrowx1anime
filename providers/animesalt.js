@@ -115,6 +115,13 @@ async function saltCatalog(target) {
       const searchHtml=await response.text();
       const matches=saltPageLinks(searchHtml,response.url||search,target.tv?'series|anime':'movie|movies')
         .filter(link=>saltCatalogTitleMatches(link.slug,target)||saltCatalogTitleMatches(link.label,target));
+      /* Aliases can name another installment (Naruto lists "Naruto: Shippuden"), so a search can match
+         several series. Keep the one that is the main title itself; never guess between the rest. */
+      if(matches.length>1){
+        const main={titles:saltTitleVariants([target.titles[0]])};
+        const exact=matches.filter(link=>saltCatalogTitleMatches(link.slug,main)||saltCatalogTitleMatches(link.label,main));
+        if(exact.length===1)matches.splice(0,matches.length,exact[0]);
+      }
       if(matches.length!==1)continue;
 
       const candidate=matches[0];
