@@ -29,6 +29,8 @@ function saltTitleVariants(titles) {
 function saltUrl(s,base) { try { const u=new URL(saltText(s).replace(/\\\//g,'/'),base); return /^https?:$/.test(u.protocol)?u.toString():null; } catch(_) {return null;} }
 function saltBase64(s) { s=String(s).replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4)s+='='; if(typeof atob==='function')return atob(s); const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',bytes=[];let bits=0,value=0;for(const c of s){const n=chars.indexOf(c);if(n<0)continue;value=(value<<6)|n;bits+=6;if(bits>=8){bits-=8;bytes.push(String.fromCharCode((value>>bits)&255));}}return bytes.join(''); }
 async function saltFetch(url,options) {
+  /* Morrow's native fetch gives up after 5 s unless told otherwise; on a busy phone the mirror hosts need longer. */
+  options=Object.assign({timeoutMs:10000},options||{});
   /* Morrow bounds native fetches. Retry one transient transport/edge failure; do not retry client errors. */
   if(globalThis.SCRAPER_ID) {
     for(let attempt=0;attempt<2;attempt++) {
